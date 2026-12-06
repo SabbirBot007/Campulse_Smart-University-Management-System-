@@ -80,6 +80,64 @@ Campulse replaces these siloed tools with one centralized ecosystem:
 
 ---
 
+## Repository Structure
+
+```text
+.
+├── backend/                     # Node.js + Express + Socket.io REST & WebSocket API
+│   ├── src/
+│   │   ├── config/              # Environment & Supabase PostgreSQL pool
+│   │   ├── controllers/         # Domain logic (auth, users, courses, attendance, cv, summarizer, assistant, admin)
+│   │   ├── middleware/          # JWT auth, RBAC, Zod validation, Multer uploads, error handling
+│   │   ├── routes/              # Modular Express routers mounted under /api
+│   │   ├── sockets/             # Socket.io real-time attendance engine
+│   │   └── utils/               # JWT helpers, LaTeX compiler, OpenRouter/fallback AI service
+│   ├── scripts/                 # db:migrate, db:seed, and test:api E2E test suite
+│   ├── .env.example
+│   └── package.json
+├── database/
+│   ├── schema.sql               # PostgreSQL DDL (9 tables, enums, PK/FK/UK/CHECK, indexes, triggers)
+│   └── seed.sql                 # Initial NUBTK campus knowledge base seed data
+├── postman/
+│   └── CSE4104-7E-T01_APICollection.json
+├── documentation/
+│   ├── CSE4104-7E-T01_BackendProgress.pdf
+│   ├── CSE4104-7E-T01_DatabaseDesign.pdf
+│   └── screenshots/
+└── README.md
+```
+
+---
+
+## Backend Quick Start
+
+```bash
+cd backend
+cp .env.example .env   # Add your Supabase DATABASE_URL, DIRECT_URL, and JWT_SECRET
+npm install
+npm run db:migrate     # Apply database/schema.sql to PostgreSQL
+npm run db:seed        # Seed demo users, courses, enrollments, attendance & knowledge base
+npm run dev            # Start API + Socket.io server on http://localhost:5000
+npm run test:api       # Run automated 17-case REST + Socket.io test suite
+```
+
+### Core API Endpoints Summary
+
+| Module | Method | Endpoint | Access |
+| :--- | :--- | :--- | :--- |
+| Health | `GET` | `/api/health` | Public |
+| Auth | `POST` | `/api/auth/register`, `/api/auth/login`, `/api/auth/google` | Public |
+| Auth | `POST` / `GET` | `/api/auth/logout`, `/api/auth/me` | Authenticated |
+| Users | `GET` / `PUT` | `/api/users/profile` | Authenticated |
+| Courses | `GET` / `POST` | `/api/courses`, `/api/courses/:courseId/enroll` | Auth / Role-based |
+| Attendance | `POST` / `PATCH` / `GET` | `/api/attendance/sessions`, `/checkin`, `/heatmap/:courseId` | Role-based |
+| CV Builder | `POST` / `GET` / `PUT` / `DELETE` | `/api/cv/generate`, `/api/cv/compile`, `/api/cv` | Student |
+| Summarizer | `POST` / `GET` / `DELETE` | `/api/summarizer/upload`, `/api/summarizer/history` | Authenticated |
+| Assistant | `POST` / `GET` | `/api/assistant/chat`, `/api/assistant/history` | Authenticated |
+| Admin | `GET` / `POST` / `PATCH` / `DELETE` | `/api/admin/knowledge`, `/api/admin/users/:id/role`, `/api/admin/stats` | Admin |
+
+---
+
 ## License
 
 This project is developed for academic purposes as part of CSE 4104 – Software Development III.

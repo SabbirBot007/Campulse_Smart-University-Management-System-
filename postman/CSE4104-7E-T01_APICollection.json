@@ -1,0 +1,439 @@
+{
+  "info": {
+    "name": "Campulse API Collection (CSE4104-7E-T01)",
+    "_postman_id": "c4104-7e-t01-campulse-api-v1",
+    "description": "Complete REST API collection for Campulse: Smart University Management System (Course: CSE 4104 - Software Development III, Team: CSE4104-7E-T01, NUBTK).\n\nIncludes automatic JWT token capture scripts for Student, Instructor, and Admin roles.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000", "type": "string" },
+    { "key": "studentToken", "value": "", "type": "string" },
+    { "key": "instructorToken", "value": "", "type": "string" },
+    { "key": "adminToken", "value": "", "type": "string" },
+    { "key": "courseId", "value": "", "type": "string" },
+    { "key": "sessionId", "value": "", "type": "string" },
+    { "key": "sessionToken", "value": "", "type": "string" },
+    { "key": "resumeId", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "0. Health & Status",
+      "item": [
+        {
+          "name": "GET API Health & DB Connectivity",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Authentication APIs",
+      "item": [
+        {
+          "name": "POST Register Student (Email + Password)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Arpita Mallick\",\n  \"email\": \"arpita@campulse.edu.bd\",\n  \"password\": \"Campulse@2026\",\n  \"role\": \"student\",\n  \"universityId\": \"11230321429\",\n  \"department\": \"CSE\",\n  \"section\": \"7E\",\n  \"semester\": \"Fall 2026\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/register"
+          }
+        },
+        {
+          "name": "POST Login (Student)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.token) pm.collectionVariables.set('studentToken', res.token);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"sabbir@campulse.edu.bd\",\n  \"password\": \"Campulse@2026\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "POST Login (Instructor)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.token) pm.collectionVariables.set('instructorToken', res.token);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"samira.rahman@campulse.edu.bd\",\n  \"password\": \"Campulse@2026\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "POST Login (Admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.token) pm.collectionVariables.set('adminToken', res.token);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@campulse.edu.bd\",\n  \"password\": \"Campulse@2026\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "POST Google OAuth Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idToken\": \"google-oauth-dev-token-sample\",\n  \"role\": \"student\",\n  \"email\": \"mashrafi@nubtk.edu.bd\",\n  \"fullName\": \"Mir Mashrafi Hossain Sahil\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/google"
+          }
+        },
+        {
+          "name": "GET Current Authenticated User (/me)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+            "url": "{{baseUrl}}/api/auth/me"
+          }
+        },
+        {
+          "name": "POST Logout (Revoke JWT Session)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+            "url": "{{baseUrl}}/api/auth/logout"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. User & Course Management APIs",
+      "item": [
+        {
+          "name": "GET User Profile & Courses",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+            "url": "{{baseUrl}}/api/users/profile"
+          }
+        },
+        {
+          "name": "PUT Update User Profile",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"universityId\": \"11230321374\",\n  \"department\": \"CSE\",\n  \"section\": \"7E\",\n  \"semester\": \"Fall 2026\",\n  \"profileMetadata\": {\n    \"skills\": [\"Node.js\", \"Express.js\", \"PostgreSQL\", \"Socket.io\"]\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/users/profile"
+          }
+        },
+        {
+          "name": "GET List Courses",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.courses && res.courses.length > 0) pm.collectionVariables.set('courseId', res.courses[0].id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+            "url": "{{baseUrl}}/api/courses?semester=Fall%202026&department=CSE"
+          }
+        },
+        {
+          "name": "POST Create Course (Instructor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{instructorToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"courseCode\": \"CSE 4201\",\n  \"courseTitle\": \"Computer Networks\",\n  \"semester\": \"Fall 2026\",\n  \"section\": \"7E\",\n  \"department\": \"CSE\"\n}"
+            },
+            "url": "{{baseUrl}}/api/courses"
+          }
+        },
+        {
+          "name": "POST Enroll in Course (Student)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{baseUrl}}/api/courses/{{courseId}}/enroll"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Real-Time Attendance & Heatmap APIs",
+      "item": [
+        {
+          "name": "POST Start Attendance Session (Instructor)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.sessionId) pm.collectionVariables.set('sessionId', res.sessionId);",
+                  "if (res.sessionToken) pm.collectionVariables.set('sessionToken', res.sessionToken);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{instructorToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"courseId\": \"{{courseId}}\",\n  \"durationMinutes\": 10\n}"
+            },
+            "url": "{{baseUrl}}/api/attendance/sessions"
+          }
+        },
+        {
+          "name": "GET Active Attendance Sessions",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+            "url": "{{baseUrl}}/api/attendance/sessions/active"
+          }
+        },
+        {
+          "name": "POST Student Check-In",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sessionId\": \"{{sessionId}}\",\n  \"sessionToken\": \"{{sessionToken}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/attendance/checkin"
+          }
+        },
+        {
+          "name": "PATCH Close Attendance Session (Instructor)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{instructorToken}}" }],
+            "url": "{{baseUrl}}/api/attendance/sessions/{{sessionId}}/close"
+          }
+        },
+        {
+          "name": "GET Course Attendance Heatmap",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+            "url": "{{baseUrl}}/api/attendance/heatmap/{{courseId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. AI LaTeX CV Builder APIs",
+      "item": [
+        {
+          "name": "POST Generate LaTeX Resume (Student)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const res = pm.response.json();",
+                  "if (res.resumeId) pm.collectionVariables.set('resumeId', res.resumeId);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Software Engineering Intern CV\",\n  \"fullName\": \"Md Sabbir Hossain\",\n  \"education\": [{ \"degree\": \"B.Sc. in CSE\", \"institution\": \"NUBTK\", \"year\": \"2023 - Present\", \"cgpa\": \"3.82\" }],\n  \"skills\": [\"Node.js\", \"Express.js\", \"PostgreSQL\", \"Socket.io\", \"React\"],\n  \"projects\": [{ \"title\": \"Campulse\", \"description\": \"AI-powered Smart University Management System\" }],\n  \"rawPrompt\": \"Focus on backend systems and real-time APIs.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/cv/generate"
+          }
+        },
+        {
+          "name": "POST Compile LaTeX to PDF (Student)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resumeId\": \"{{resumeId}}\",\n  \"latexSource\": \"\\\\documentclass[11pt,a4paper]{article}\\n\\\\begin{document}\\n\\\\textbf{Md Sabbir Hossain}\\\\newline\\nB.Sc. in CSE, NUBTK\\n\\\\end{document}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/cv/compile"
+          }
+        },
+        {
+          "name": "GET Saved Resumes (Student)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+            "url": "{{baseUrl}}/api/cv"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Intelligent Lecture Summarizer APIs",
+      "item": [
+        {
+          "name": "POST Upload Lecture File & Summarize",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "file", "type": "file", "src": "" },
+                { "key": "courseId", "value": "{{courseId}}", "type": "text" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/summarizer/upload"
+          }
+        },
+        {
+          "name": "GET Lecture Summarizer History",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+            "url": "{{baseUrl}}/api/summarizer/history"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Campus Assistant & Admin APIs",
+      "item": [
+        {
+          "name": "POST Campus Assistant Chat",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Where is the Registrar office and what is the course drop deadline?\"\n}"
+            },
+            "url": "{{baseUrl}}/api/assistant/chat"
+          }
+        },
+        {
+          "name": "GET Campus Assistant Chat History",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+            "url": "{{baseUrl}}/api/assistant/history"
+          }
+        },
+        {
+          "name": "POST Add Knowledge Base Entry (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"Calendar\",\n  \"title\": \"Spring 2027 Advising Schedule\",\n  \"content\": \"Course advising for Spring 2027 opens on January 4, 2027 via the Campulse portal.\"\n}"
+            },
+            "url": "{{baseUrl}}/api/admin/knowledge"
+          }
+        },
+        {
+          "name": "GET All Users (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/admin/users"
+          }
+        },
+        {
+          "name": "GET System Overview Stats (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/admin/stats"
+          }
+        }
+      ]
+    }
+  ]
+}
