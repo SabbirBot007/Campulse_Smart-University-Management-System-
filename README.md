@@ -1,6 +1,5 @@
 # Campulse: Smart University Management System
 
-
 ## Team Information
 
 | Role | Name | ID | Assigned Technical Role | Section |
@@ -14,55 +13,27 @@
 
 ## Project Description
 
-**Campulse** is a unified, role-based academic portal that serves students, instructors, and administrators. It brings together tools that are usually scattered across paper processes and third-party services, and uses AI to make everyday academic tasks faster.
+**Campulse** is a unified, role-based academic portal serving students, instructors, and administrators at **Northern University of Business & Technology Khulna (NUBTK)**. It consolidates fragmented campus workflows—real-time attendance tracking, AI lecture summarization, LaTeX resume generation, and administrative guidance—into one cohesive full-stack web application.
 
-### Problem
+### Core Capabilities
 
-University students and faculty face fragmented workflows in daily academic life:
+1. **Role-Based Authentication & Access Control (JWT + RBAC)**
+   Secure bcrypt + JWT authentication with Google OAuth 2.0 support, server-side logout revocation (`token_version`), protected routes, and dedicated portals for Students, Instructors, and Administrators.
 
-- Students lack accessible tools to quickly produce industry-standard resumes for competitive internships.
-- Students struggle to condense dense slide decks during exam preparation.
-- Newcomers get disoriented navigating sprawling departmental administrations.
-- Instructors lose lecture minutes to manual, paper-based roll calls and proxy attendance.
+2. **Real-Time WebSocket Attendance Engine**
+   Instructor-hosted time-bound attendance windows over Socket.io with copyable verification tokens, duplicate-proof student check-ins, and live streaming classroom rosters.
 
-Generic LMS platforms mostly host documents passively, paper and static-form attendance is slow and easy to game, external resume builders often paywall LaTeX formatting, and campus websites are static and hard to search for urgent procedural questions.
+3. **Visual Activity & Attendance Heatmaps**
+   Circular attendance rings, 12-week contribution heatmaps, cohort session bar charts, and NUBTK 75% exam-eligibility indicators.
 
-### Solution
+4. **AI Study Hub (Intelligent Lecture Summarizer)**
+   Upload `.pdf`, `.pptx`, `.txt`, or `.md` lecture slides to automatically extract condensed study notes, key definitions, mathematical formulas, and core concepts.
 
-Campulse replaces these siloed tools with one centralized ecosystem:
+5. **AI & Manual LaTeX Resume Studio**
+   Guided academic resume builder and raw `.tex` source editor with live A4 preview, `422` syntax error diagnostics, and downloadable compiled PDFs.
 
-- **Attendance** moves from an error-prone manual ledger to authenticated, real-time database logging over WebSockets.
-- **Campus queries** shift from waiting in line at administrative offices to instant answers from an AI assistant.
-- **Exam preparation** shifts from manual note transcription to AI-accelerated key-concept extraction.
-- **Resume creation** requires no LaTeX expertise, since AI maps profile data into clean, compiled LaTeX templates.
-
-### Expected Outcomes
-
-- **Students:** internship-ready resumes with zero LaTeX knowledge, concise slide summaries for rapid exam review, real-time personal attendance tracking, and 24/7 administrative guidance.
-- **Faculty:** 5–10 minutes of recovered teaching time per lecture by replacing manual roll calls with instant automated verification, plus transparent attendance visualization.
-- **AI benefits:** far less time spent on document drafting and summarization, no formatting errors in CV preparation, and instant, accurate guidance on institutional rules.
-
----
-
-## Proposed Features
-
-1. **Role-Based Authentication & Access Control**
-   Secure JWT-based authentication with distinct permissions and dashboards for students, instructors, and administrators.
-
-2. **AI-Assisted & Manual LaTeX CV Builder**
-   A dual-input module: auto-generate clean, LaTeX-compiled resumes with AI, or manually edit structured forms with a real-time preview. Output is downloadable as PDF.
-
-3. **Real-Time Socket-Based Attendance Tracker**
-   An instructor-hosted session over WebSockets that enables instantaneous, proxy-resistant check-ins from authenticated student clients.
-
-4. **Visual Activity & Attendance Heatmaps**
-   Interactive, contribution-style heatmaps showing session attendance, trends, and participation rates for individual students and entire course cohorts.
-
-5. **Intelligent Lecture Summarizer & Concept Extractor**
-   A document parser that processes uploaded lecture slides/PDFs to highlight key formulas, core definitions, and condensed study summaries.
-
-6. **Campus Administrative & Navigation Assistant**
-   A conversational agent that answers questions about campus locations, administrative procedures, academic calendars, and portal features.
+6. **Grounded Campus Administrative Assistant**
+   Conversational virtual assistant grounded in the NUBTK institutional knowledge base (accessible both as a full-page AI view and as a floating slide-over drawer across the app).
 
 ---
 
@@ -70,13 +41,11 @@ Campulse replaces these siloed tools with one centralized ecosystem:
 
 | Layer | Technologies | Purpose |
 |-------|--------------|---------|
-| **Frontend** | React.js, Tailwind CSS | Component-driven UI, state management, modern responsive layout |
-| **Backend** | Node.js, Express.js | REST API endpoints, business logic, authentication handling |
-| **Real-Time** | Socket.io / native WebSockets | Low-latency bidirectional communication for live attendance |
-| **Database** | PostgreSQL | Relational schema for student profiles, course enrollments, role-based permissions, and attendance logs |
-| **AI / LLM** | OpenRouter & Hugging Face Inference APIs | Document summarization, LaTeX generation, and conversational retrieval |
-| **LaTeX Pipeline** | Node.js LaTeX engine or headless compiler | Rendering `.tex` source into downloadable PDFs |
-| **Deployment** | Vercel (app), Supabase (database) | Hosting and managed PostgreSQL |
+| **Frontend** | React 19, Vite 6, Tailwind CSS v4, React Router v7, Axios, Socket.io Client, Lucide Icons | Editorial component-driven UI, RBAC routing, responsive Desktop/Tablet/Mobile layout, live WebSocket updates |
+| **Backend** | Node.js, Express.js, Socket.io | Modular REST APIs, real-time attendance rooms, unified static SPA serving |
+| **Database** | PostgreSQL (Hosted on Supabase) | 9 normalized relational tables with UUID keys, constraints, triggers, and indexes |
+| **AI / LLM** | OpenRouter & Hugging Face Inference APIs (+ deterministic fallbacks) | Lecture summarization, LaTeX CV generation, and grounded campus Q&A |
+| **LaTeX Pipeline** | Node.js LaTeX validator + PDFKit compiler | Syntax validation and downloadable PDF resume compilation |
 
 ---
 
@@ -84,44 +53,85 @@ Campulse replaces these siloed tools with one centralized ecosystem:
 
 ```text
 .
-├── backend/                     # Node.js + Express + Socket.io REST & WebSocket API
+├── frontend/                        # React 19 + Vite 6 + Tailwind CSS v4 Frontend
 │   ├── src/
-│   │   ├── config/              # Environment & Supabase PostgreSQL pool
-│   │   ├── controllers/         # Domain logic (auth, users, courses, attendance, cv, summarizer, assistant, admin)
-│   │   ├── middleware/          # JWT auth, RBAC, Zod validation, Multer uploads, error handling
-│   │   ├── routes/              # Modular Express routers mounted under /api
-│   │   ├── sockets/             # Socket.io real-time attendance engine
-│   │   └── utils/               # JWT helpers, LaTeX compiler, OpenRouter/fallback AI service
-│   ├── scripts/                 # db:migrate, db:seed, and test:api E2E test suite
+│   │   ├── components/layout/       # AppShell (Sidebar + Mobile Bottom Nav), ProtectedRoute, CampusAssistantDrawer
+│   │   ├── components/ui/           # BrandLogo, FormField, ConfirmDialog, ToastContainer, LoadingState, Visualizations
+│   │   ├── context/                 # AuthContext (JWT + Socket.io), ToastContext (Toasts + Confirm Dialogs)
+│   │   ├── pages/public/            # LandingPage, LoginPage, RegisterPage, UnauthorizedPage
+│   │   ├── pages/shared/            # ProfilePage, AssistantPage
+│   │   ├── pages/student/           # StudentOverviewPage, StudentAttendancePage, StudentStudyHubPage, StudentResumeStudioPage
+│   │   ├── pages/instructor/        # InstructorOverviewPage, InstructorLiveSessionsPage, InstructorCoursesPage, InstructorAnalyticsPage
+│   │   ├── pages/admin/             # AdminOverviewPage, AdminPeoplePage, AdminCoursesPage, AdminSystemPage
+│   │   ├── services/                # api.js (Axios + 24 endpoint wrappers), socket.js (Socket.io client)
+│   │   └── utils/                   # validation.js, format.js
+│   ├── .env.example
+│   ├── vite.config.js
+│   └── package.json
+├── backend/                         # Node.js + Express + Socket.io REST & WebSocket API
+│   ├── src/                         # config, controllers, middleware, routes, sockets, utils, app.js, server.js
+│   ├── scripts/                     # migrate.js, seed.js, test-api.js
 │   ├── .env.example
 │   └── package.json
 ├── database/
-│   ├── schema.sql               # PostgreSQL DDL (9 tables, enums, PK/FK/UK/CHECK, indexes, triggers)
-│   └── seed.sql                 # Initial NUBTK campus knowledge base seed data
-├── postman/
-│   └── CSE4104-7E-T01_APICollection.json
+│   ├── schema.sql                   # PostgreSQL DDL (9 tables, enums, constraints, indexes, triggers)
+│   └── seed.sql                     # Initial NUBTK campus knowledge base seed data
+├── screenshots/                     # Live Desktop & Mobile UI screenshots (15 captures)
 ├── documentation/
+│   ├── CSE4104-7E-T01_FrontendProgress.pdf
+│   ├── CSE4104-7E-T01_UI_Screenshots.pdf
 │   ├── CSE4104-7E-T01_BackendProgress.pdf
 │   ├── CSE4104-7E-T01_DatabaseDesign.pdf
 │   └── screenshots/
+├── postman/
+│   └── CSE4104-7E-T01_APICollection.json
+├── scripts/
+│   └── dev.js                       # Unified full-stack development launcher
+├── package.json                     # Root scripts: install:all, dev, build, start, start:unified, test:api
 └── README.md
 ```
 
 ---
 
-## Backend Quick Start
+## Full-Stack Quick Start (Unified)
 
+### 1. Configure Environment
 ```bash
-cd backend
-cp .env.example .env   # Add your Supabase DATABASE_URL, DIRECT_URL, and JWT_SECRET
-npm install
-npm run db:migrate     # Apply database/schema.sql to PostgreSQL
-npm run db:seed        # Seed demo users, courses, enrollments, attendance & knowledge base
-npm run dev            # Start API + Socket.io server on http://localhost:5000
-npm run test:api       # Run automated 17-case REST + Socket.io test suite
+cp backend/.env.example backend/.env
+# Fill in your Supabase DATABASE_URL, DIRECT_URL, and JWT_SECRET in backend/.env
 ```
 
-### Core API Endpoints Summary
+### 2. Install Dependencies & Seed Database
+```bash
+npm run install:all
+npm run db:migrate     # Apply database/schema.sql to PostgreSQL
+npm run db:seed        # Seed demo users, courses, enrollments, attendance & knowledge base
+```
+
+### 3. Run Both Frontend & Backend Together
+
+**Option A — Unified Single-Server Mode (One Port: `http://localhost:5000`)**
+```bash
+npm run start:unified
+# Builds frontend/dist and serves both the React UI and Express + Socket.io API at http://localhost:5000
+```
+
+**Option B — Development Mode with Hot Reload (One Terminal)**
+```bash
+npm run dev
+# Launches Backend (:5000) and Vite Frontend (:5173 with automatic /api & /socket.io proxy) together
+```
+
+### 4. Seeded Demo Accounts (Password: `Campulse@2026`)
+| Role | Name | Email |
+|------|------|-------|
+| **Student** | Md Sabbir Hossain | `sabbir@campulse.edu.bd` |
+| **Instructor** | Dr. Samira Rahman | `samira.rahman@campulse.edu.bd` |
+| **Admin** | Nadia Alam | `admin@campulse.edu.bd` |
+
+---
+
+## Core API Endpoints Integrated
 
 | Module | Method | Endpoint | Access |
 | :--- | :--- | :--- | :--- |
@@ -129,12 +139,24 @@ npm run test:api       # Run automated 17-case REST + Socket.io test suite
 | Auth | `POST` | `/api/auth/register`, `/api/auth/login`, `/api/auth/google` | Public |
 | Auth | `POST` / `GET` | `/api/auth/logout`, `/api/auth/me` | Authenticated |
 | Users | `GET` / `PUT` | `/api/users/profile` | Authenticated |
-| Courses | `GET` / `POST` | `/api/courses`, `/api/courses/:courseId/enroll` | Auth / Role-based |
-| Attendance | `POST` / `PATCH` / `GET` | `/api/attendance/sessions`, `/checkin`, `/heatmap/:courseId` | Role-based |
-| CV Builder | `POST` / `GET` / `PUT` / `DELETE` | `/api/cv/generate`, `/api/cv/compile`, `/api/cv` | Student |
-| Summarizer | `POST` / `GET` / `DELETE` | `/api/summarizer/upload`, `/api/summarizer/history` | Authenticated |
+| Courses | `GET` / `POST` | `/api/courses`, `/api/courses/:courseId/enroll`, `/api/courses/:courseId/students` | Auth / Role-based |
+| Attendance | `POST` / `PATCH` / `GET` | `/api/attendance/sessions`, `/active`, `/:id/close`, `/checkin`, `/heatmap/:courseId` | Role-based + Socket.io |
+| CV Builder | `POST` / `GET` / `PUT` / `DELETE` | `/api/cv/generate`, `/api/cv/compile`, `/api/cv`, `/api/cv/:id` | Student |
+| Summarizer | `POST` / `GET` / `DELETE` | `/api/summarizer/upload`, `/api/summarizer/history`, `/api/summarizer/:id` | Authenticated |
 | Assistant | `POST` / `GET` | `/api/assistant/chat`, `/api/assistant/history` | Authenticated |
-| Admin | `GET` / `POST` / `PATCH` / `DELETE` | `/api/admin/knowledge`, `/api/admin/users/:id/role`, `/api/admin/stats` | Admin |
+| Admin | `GET` / `POST` / `PATCH` / `DELETE` | `/api/admin/knowledge`, `/api/admin/users`, `/api/admin/users/:id/role`, `/api/admin/stats` | Admin |
+
+---
+
+## UI Preview
+
+| Home / Landing Page | Student Dashboard |
+| :---: | :---: |
+| ![Home Page](screenshots/01-home-landing-desktop.png) | ![Student Dashboard](screenshots/04-student-dashboard-desktop.png) |
+
+| Instructor Dashboard | Admin Overview |
+| :---: | :---: |
+| ![Instructor Dashboard](screenshots/10-instructor-dashboard-desktop.png) | ![Admin Dashboard](screenshots/12-admin-dashboard-desktop.png) |
 
 ---
 
