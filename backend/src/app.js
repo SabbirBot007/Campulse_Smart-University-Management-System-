@@ -1,3 +1,4 @@
+const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const cors = require('cors');
@@ -11,7 +12,12 @@ const { notFoundHandler, errorHandler } = require('./middleware/error.middleware
 const app = express();
 
 // Security & CORS middleware
-app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    contentSecurityPolicy: false,
+  })
+);
 app.use(
   cors({
     origin: env.corsOrigin === '*' ? true : env.corsOrigin.split(',').map((s) => s.trim()),
@@ -48,30 +54,48 @@ app.use('/api/auth', authLimiter);
 app.use('/uploads', express.static(path.resolve(__dirname, '../uploads')));
 app.use('/compiled', express.static(path.resolve(__dirname, '../compiled')));
 
-// Root API welcome banner
-app.get('/', (_req, res) => {
-  res.status(200).json({
-    success: true,
-    name: 'Campulse: Smart University Management System — Backend API',
-    course: 'CSE 4104 - Software Development III',
-    team: 'CSE4104-7E-T01',
-    version: '1.0.0',
-    docs: {
-      health: '/api/health',
-      auth: '/api/auth',
-      users: '/api/users',
-      courses: '/api/courses',
-      attendance: '/api/attendance',
-      cv: '/api/cv',
-      summarizer: '/api/summarizer',
-      assistant: '/api/assistant',
-      admin: '/api/admin',
-    },
-  });
-});
-
 // Mount all REST APIs under /api
 app.use('/api', apiRoutes);
+
+// Serve built React frontend in unified single-server mode (when frontend/dist exists)
+const frontendDistDir = path.resolve(__dirname, '../../frontend/dist');
+const frontendIndexPath = path.join(frontendDistDir, 'index.html');
+if (fs.existsSync(frontendIndexPath)) {
+  app.use(express.static(frontendDistDir));
+  app.get('*', (req, res, next) => {
+    if (
+      req.path.startsWith('/api') ||
+      req.path.startsWith('/uploads') ||
+      req.path.startsWith('/compiled') ||
+      req.path.startsWith('/socket.io')
+    ) {
+      return next();
+    }
+    return res.sendFile(frontendIndexPath);
+  });
+} else {
+  // Root API welcome banner when running backend standalone
+  app.get('/', (_req, res) => {
+    res.status(200).json({
+      success: true,
+      name: 'Campulse: Smart University Management System — Backend API',
+      course: 'CSE 4104 - Software Development III',
+      team: 'CSE4104-7E-T01',
+      version: '1.0.0',
+      docs: {
+        health: '/api/health',
+        auth: '/api/auth',
+        users: '/api/users',
+        courses: '/api/courses',
+        attendance: '/api/attendance',
+        cv: '/api/cv',
+        summarizer: '/api/summarizer',
+        assistant: '/api/assistant',
+        admin: '/api/admin',
+      },
+    });
+  });
+}
 
 // 404 & centralized error handlers
 app.use(notFoundHandler);
