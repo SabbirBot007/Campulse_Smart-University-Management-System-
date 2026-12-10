@@ -3,7 +3,7 @@ services:
     name: campulse-university-portal
     runtime: node
     plan: free
-    buildCommand: npm run install:all && npm run build
+    buildCommand: npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
