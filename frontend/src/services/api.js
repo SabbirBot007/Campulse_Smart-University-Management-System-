@@ -184,6 +184,8 @@ export const adminApi = {
   listUsers: (params = {}) => api.get('/admin/users', { params }).then((r) => r.data),
   updateUserRole: (userId, role) =>
     api.patch(`/admin/users/${userId}/role`, { role }).then((r) => r.data),
+  updateStudentResult: (userId, payload) =>
+    api.patch(`/admin/users/${userId}/result`, payload).then((r) => r.data),
   listKnowledge: (params = {}) => api.get('/admin/knowledge', { params }).then((r) => r.data),
   upsertKnowledge: (payload) => api.post('/admin/knowledge', payload).then((r) => r.data),
   deleteKnowledge: (id) => api.delete(`/admin/knowledge/${id}`).then((r) => r.data),

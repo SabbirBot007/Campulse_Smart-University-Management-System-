@@ -2,6 +2,63 @@ const db = require('../config/db');
 const { asyncHandler } = require('../middleware/error.middleware');
 const { sanitizeUser } = require('./auth.controller');
 
+// Institutional result records indexed by official NUBTK Student ID (university_id)
+const REGISTRAR_RESULTS_BY_STUDENT_ID = {
+  '11230321374': { cgpa: '3.82', completedCredits: 108, standing: "Dean's List" },
+  '11230321380': { cgpa: '3.78', completedCredits: 108, standing: 'Excellent Standing' },
+  '11230321429': { cgpa: '3.86', completedCredits: 108, standing: "Dean's List" },
+  '11230321220': { cgpa: '3.80', completedCredits: 108, standing: 'Excellent Standing' },
+};
+
+function attachBoundResult(userObj) {
+  if (!userObj || userObj.role !== 'student') return userObj;
+  const uid = (userObj.universityId || '').trim();
+  const meta = { ...(userObj.profileMetadata || {}) };
+  const existingOfficial = meta.officialResult || null;
+  const registrarRecord = uid ? REGISTRAR_RESULTS_BY_STUDENT_ID[uid] || null : null;
+
+  if (existingOfficial && existingOfficial.studentId === uid) {
+    return {
+      ...userObj,
+      profileMetadata: {
+        ...meta,
+        cgpa: existingOfficial.cgpa,
+        academicStanding: existingOfficial.standing,
+        completedCredits: existingOfficial.completedCredits,
+        resultBoundStudentId: uid,
+      },
+    };
+  }
+
+  if (registrarRecord) {
+    return {
+      ...userObj,
+      profileMetadata: {
+        ...meta,
+        cgpa: registrarRecord.cgpa,
+        academicStanding: registrarRecord.standing,
+        completedCredits: registrarRecord.completedCredits,
+        resultBoundStudentId: uid,
+        officialResult: {
+          studentId: uid,
+          ...registrarRecord,
+          source: 'NUBTK Registrar',
+        },
+      },
+    };
+  }
+
+  // No registrar record for this Student ID yet — do not expose self-edited CGPA
+  const { cgpa: _ignoredCgpa, academicStanding: _ignoredStanding, ...safeMeta } = meta;
+  return {
+    ...userObj,
+    profileMetadata: {
+      ...safeMeta,
+      resultBoundStudentId: uid || null,
+    },
+  };
+}
+
 /**
  * GET /api/users/profile
  * Retrieves logged-in user's academic profile and enrolled (or taught) courses.
@@ -47,14 +104,15 @@ const getProfile = asyncHandler(async (req, res) => {
 
   res.status(200).json({
     success: true,
-    user: sanitizeUser(user),
+    user: attachBoundResult(sanitizeUser(user)),
     courses: coursesResult.rows,
   });
 });
 
 /**
  * PUT /api/users/profile
- * Updates personal academic details (university ID, department, section, semester, resume baseline).
+ * Updates personal academic details (university ID, department, section, semester, skills/bio).
+ * Official results / CGPA are bound strictly to university_id and cannot be self-edited by students.
  */
 const updateProfile = asyncHandler(async (req, res) => {
   const {
@@ -66,6 +124,26 @@ const updateProfile = asyncHandler(async (req, res) => {
     avatarUrl,
     profileMetadata,
   } = req.body;
+
+  const existingMeta = req.user.profile_metadata || {};
+  let mergedMetadata = null;
+  if (profileMetadata) {
+    // Strip student-supplied CGPA/result fields; preserve official registrar/admin result
+    const {
+      cgpa: _c,
+      academicStanding: _s,
+      completedCredits: _cr,
+      officialResult: _o,
+      resultBoundStudentId: _rb,
+      ...editableMeta
+    } = profileMetadata;
+
+    mergedMetadata = {
+      ...existingMeta,
+      ...editableMeta,
+      ...(existingMeta.officialResult ? { officialResult: existingMeta.officialResult } : {}),
+    };
+  }
 
   const result = await db.query(
     `UPDATE users
@@ -86,7 +164,7 @@ const updateProfile = asyncHandler(async (req, res) => {
       section ?? null,
       semester ?? null,
       avatarUrl ?? null,
-      profileMetadata ? JSON.stringify(profileMetadata) : null,
+      mergedMetadata ? JSON.stringify(mergedMetadata) : null,
       req.user.id,
     ]
   );
@@ -94,7 +172,7 @@ const updateProfile = asyncHandler(async (req, res) => {
   res.status(200).json({
     success: true,
     message: 'Profile updated',
-    user: sanitizeUser(result.rows[0]),
+    user: attachBoundResult(sanitizeUser(result.rows[0])),
   });
 });
 

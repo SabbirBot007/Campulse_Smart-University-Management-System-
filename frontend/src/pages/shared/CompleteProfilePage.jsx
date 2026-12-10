@@ -27,7 +27,6 @@ export default function CompleteProfilePage() {
     department: user?.department || 'CSE',
     section: user?.section || '',
     semester: user?.semester || 'Fall 2026',
-    cgpa: user?.profileMetadata?.cgpa || '',
     skillsText: Array.isArray(user?.profileMetadata?.skills)
       ? user.profileMetadata.skills.join(', ')
       : '',
@@ -84,11 +83,7 @@ export default function CompleteProfilePage() {
         department: form.department.trim(),
         section: form.section.trim().toUpperCase(),
         semester: form.semester.trim(),
-        profileMetadata: {
-          ...(user?.profileMetadata || {}),
-          ...(form.cgpa.trim() ? { cgpa: form.cgpa.trim() } : {}),
-          ...(skills.length > 0 ? { skills } : {}),
-        },
+        ...(skills.length > 0 ? { profileMetadata: { skills } } : {}),
       };
 
       const res = await userApi.updateProfile(payload);
@@ -216,6 +211,7 @@ export default function CompleteProfilePage() {
                   label="Student / University ID"
                   htmlFor="ob-uid"
                   error={errors.universityId}
+                  hint="Your official academic results & CGPA are bound automatically to this ID."
                   required
                 >
                   <input
@@ -276,33 +272,20 @@ export default function CompleteProfilePage() {
                 </FormField>
               </div>
 
-              <div className="grid sm:grid-cols-2 gap-4">
-                <FormField label="Current CGPA (Optional)" htmlFor="ob-cgpa">
-                  <input
-                    id="ob-cgpa"
-                    type="text"
-                    value={form.cgpa}
-                    onChange={(e) => updateField('cgpa', e.target.value)}
-                    placeholder="e.g., 3.82"
-                    className={inputBaseClass(false)}
-                  />
-                </FormField>
-
-                <FormField
-                  label="Key Skills (Optional)"
-                  htmlFor="ob-skills"
-                  hint="Pre-fills your Resume Studio."
-                >
-                  <input
-                    id="ob-skills"
-                    type="text"
-                    value={form.skillsText}
-                    onChange={(e) => updateField('skillsText', e.target.value)}
-                    placeholder="React, Node.js, Python"
-                    className={inputBaseClass(false)}
-                  />
-                </FormField>
-              </div>
+              <FormField
+                label="Key Technical Skills (Optional)"
+                htmlFor="ob-skills"
+                hint="Comma-separated skills synced with your LaTeX Resume Studio."
+              >
+                <input
+                  id="ob-skills"
+                  type="text"
+                  value={form.skillsText}
+                  onChange={(e) => updateField('skillsText', e.target.value)}
+                  placeholder="React, Node.js, PostgreSQL, Python"
+                  className={inputBaseClass(false)}
+                />
+              </FormField>
 
               <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3">
                 <button

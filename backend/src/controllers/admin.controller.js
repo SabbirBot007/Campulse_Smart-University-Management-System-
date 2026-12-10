@@ -191,11 +191,66 @@ const getDashboardStats = asyncHandler(async (_req, res) => {
   });
 });
 
+/**
+ * PATCH /api/admin/users/:userId/result (Admin Role)
+ * Publishes or updates official academic results (CGPA, standing, credits) bound to a student's University ID.
+ */
+const updateStudentResult = asyncHandler(async (req, res) => {
+  const { userId } = req.params;
+  const { cgpa, standing = 'Good Standing', completedCredits = null } = req.body;
+
+  const existing = await db.query(
+    'SELECT id, full_name, university_id, role, profile_metadata FROM users WHERE id = $1',
+    [userId]
+  );
+  if (existing.rowCount === 0) {
+    throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+  }
+
+  const target = existing.rows[0];
+  if (!target.university_id) {
+    throw new AppError(
+      'Student must have a University ID assigned before binding official results',
+      400,
+      'MISSING_UNIVERSITY_ID'
+    );
+  }
+
+  const nextMeta = {
+    ...(target.profile_metadata || {}),
+    cgpa: String(cgpa).trim(),
+    academicStanding: standing.trim(),
+    ...(completedCredits != null ? { completedCredits: Number(completedCredits) } : {}),
+    resultBoundStudentId: target.university_id,
+    officialResult: {
+      studentId: target.university_id,
+      cgpa: String(cgpa).trim(),
+      standing: standing.trim(),
+      ...(completedCredits != null ? { completedCredits: Number(completedCredits) } : {}),
+      updatedBy: req.user.id,
+      updatedAt: new Date().toISOString(),
+    },
+  };
+
+  await db.query('UPDATE users SET profile_metadata = $1 WHERE id = $2', [
+    JSON.stringify(nextMeta),
+    userId,
+  ]);
+
+  res.status(200).json({
+    success: true,
+    message: `Result bound to Student ID ${target.university_id}`,
+    studentId: target.university_id,
+    result: nextMeta.officialResult,
+  });
+});
+
 module.exports = {
   listKnowledge,
   upsertKnowledge,
   deleteKnowledge,
   listUsers,
   updateUserRole,
+  updateStudentResult,
   getDashboardStats,
 };

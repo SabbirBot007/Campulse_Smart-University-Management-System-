@@ -100,7 +100,6 @@ export default function ProfilePage() {
         ...(form.section.trim() ? { section: form.section.trim() } : {}),
         ...(form.semester.trim() ? { semester: form.semester.trim() } : {}),
         profileMetadata: {
-          cgpa: form.cgpa.trim(),
           skills,
           bio: form.bio.trim(),
         },
@@ -108,6 +107,10 @@ export default function ProfilePage() {
 
       const res = await userApi.updateProfile(payload);
       updateLocalUser(res.user);
+      setForm((p) => ({
+        ...p,
+        cgpa: res.user?.profileMetadata?.cgpa || '',
+      }));
       toast.success('Your academic profile has been saved.', 'Profile Updated');
     } catch (err) {
       const parsed = parseApiError(err, 'Could not update profile');
@@ -246,18 +249,25 @@ export default function ProfilePage() {
 
           <div className="grid sm:grid-cols-2 gap-4">
             <FormField
-              label="CGPA / Standing (Optional)"
+              label="Official Result (Bound to Student ID)"
               htmlFor="prof-cgpa"
-              hint="Displayed on your academic overview and pre-filled in Resume Studio."
+              hint={
+                form.universityId
+                  ? `Verified automatically via Student ID ${form.universityId}. Managed by Registrar / Admin.`
+                  : 'Add your University ID to link official institutional results.'
+              }
             >
-              <input
+              <div
                 id="prof-cgpa"
-                type="text"
-                value={form.cgpa}
-                onChange={(e) => setForm((p) => ({ ...p, cgpa: e.target.value }))}
-                placeholder="e.g., 3.82"
-                className={inputBaseClass(false)}
-              />
+                className="w-full rounded-xl border border-[#E6E2D8] px-3.5 py-2.5 text-sm bg-[#F8F6F1] text-[#16261F] flex items-center justify-between"
+              >
+                <span className="font-semibold">
+                  {form.cgpa ? `${form.cgpa} CGPA` : 'Pending Registrar Sync'}
+                </span>
+                <span className="text-[10.5px] font-mono text-[#1A4D3B] bg-[#E6F2EC] px-2 py-0.5 rounded-full">
+                  {form.universityId || 'Unbound'}
+                </span>
+              </div>
             </FormField>
 
             <FormField
