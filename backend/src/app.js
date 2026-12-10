@@ -11,6 +11,9 @@ const { notFoundHandler, errorHandler } = require('./middleware/error.middleware
 
 const app = express();
 
+// Trust reverse proxy headers (Render / Railway / Vercel) for rate limiting & IPs
+app.set('trust proxy', 1);
+
 // Security & CORS middleware
 app.use(
   helmet({

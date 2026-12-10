@@ -5,7 +5,11 @@ export const API_BASE_URL =
 
 export const BACKEND_ORIGIN =
   import.meta.env.VITE_SOCKET_URL ||
-  (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5000');
+  (import.meta.env.VITE_API_URL
+    ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, '')
+    : typeof window !== 'undefined'
+    ? window.location.origin
+    : 'http://localhost:5000');
 
 export const TOKEN_STORAGE_KEY = 'campulse_jwt_token';
 
