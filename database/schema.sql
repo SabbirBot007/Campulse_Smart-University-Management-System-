@@ -200,6 +200,32 @@ CREATE TRIGGER trg_knowledge_updated_at
     EXECUTE FUNCTION update_updated_at_column();
 
 -- ============================================================================
+-- TABLE 10: semester_results
+-- Official per-semester course results posted by instructors, bound to Student ID
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS semester_results (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    student_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    university_id VARCHAR(50) NOT NULL,
+    course_id UUID NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    instructor_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    semester VARCHAR(50) NOT NULL,
+    credits NUMERIC(3,1) NOT NULL DEFAULT 3.0 CHECK (credits > 0 AND credits <= 6.0),
+    grade_letter VARCHAR(5) NOT NULL,
+    grade_point NUMERIC(3,2) NOT NULL CHECK (grade_point >= 0.00 AND grade_point <= 4.00),
+    remarks TEXT,
+    published_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_semester_results_student_course_sem UNIQUE (student_id, course_id, semester)
+);
+
+DROP TRIGGER IF EXISTS trg_semester_results_updated_at ON semester_results;
+CREATE TRIGGER trg_semester_results_updated_at
+    BEFORE UPDATE ON semester_results
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+-- ============================================================================
 -- PERFORMANCE INDEXES (Foreign Keys & Query Filters)
 -- ============================================================================
 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
@@ -224,3 +250,6 @@ CREATE INDEX IF NOT EXISTS idx_lecture_summaries_user_id ON lecture_summaries(us
 CREATE INDEX IF NOT EXISTS idx_lecture_summaries_course_id ON lecture_summaries(course_id);
 CREATE INDEX IF NOT EXISTS idx_chat_history_user_id_created ON chat_history(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_campus_kb_category ON campus_knowledge_base(category);
+CREATE INDEX IF NOT EXISTS idx_semester_results_student_id ON semester_results(student_id);
+CREATE INDEX IF NOT EXISTS idx_semester_results_university_id ON semester_results(university_id);
+CREATE INDEX IF NOT EXISTS idx_semester_results_course_id ON semester_results(course_id);

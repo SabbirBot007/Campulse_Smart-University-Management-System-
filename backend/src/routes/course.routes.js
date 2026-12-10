@@ -1,6 +1,7 @@
 const express = require('express');
 const { z } = require('zod');
 const courseController = require('../controllers/course.controller');
+const resultController = require('../controllers/result.controller');
 const { authenticate, authorizeRoles } = require('../middleware/auth.middleware');
 const { validate } = require('../middleware/validate.middleware');
 
@@ -22,6 +23,14 @@ const enrollSchema = z
   .optional()
   .default({});
 
+const postResultSchema = z.object({
+  studentId: z.string().uuid('Valid studentId UUID is required'),
+  gradeLetter: z.enum(['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'D', 'F']),
+  credits: z.number().min(0.5).max(6).optional().default(3.0),
+  semester: z.string().trim().min(3).max(50).optional(),
+  remarks: z.string().trim().max(300).optional().default(''),
+});
+
 router.use(authenticate);
 
 router.get('/', courseController.listCourses);
@@ -34,5 +43,12 @@ router.post(
   courseController.enrollInCourse
 );
 router.get('/:courseId/students', authorizeRoles('instructor', 'admin'), courseController.getCourseStudents);
+router.get('/:courseId/results', authorizeRoles('instructor', 'admin'), resultController.getCourseResults);
+router.post(
+  '/:courseId/results',
+  authorizeRoles('instructor', 'admin'),
+  validate(postResultSchema),
+  resultController.postCourseResult
+);
 
 module.exports = router;

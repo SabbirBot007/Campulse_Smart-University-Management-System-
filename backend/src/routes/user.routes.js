@@ -1,6 +1,7 @@
 const express = require('express');
 const { z } = require('zod');
 const userController = require('../controllers/user.controller');
+const resultController = require('../controllers/result.controller');
 const { authenticate } = require('../middleware/auth.middleware');
 const { validate } = require('../middleware/validate.middleware');
 
@@ -24,5 +25,6 @@ router.use(authenticate);
 
 router.get('/profile', userController.getProfile);
 router.put('/profile', validate(updateProfileSchema), userController.updateProfile);
+router.get('/results', resultController.getMyResults);
 
 module.exports = router;

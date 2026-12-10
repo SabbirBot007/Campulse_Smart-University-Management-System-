@@ -25,6 +25,7 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [courses, setCourses] = useState([]);
+  const [transcript, setTranscript] = useState(null);
   const [errors, setErrors] = useState({});
 
   const [form, setForm] = useState({
@@ -40,19 +41,22 @@ export default function ProfilePage() {
 
   useEffect(() => {
     let active = true;
-    userApi
-      .getProfile()
-      .then((res) => {
+    Promise.all([
+      userApi.getProfile(),
+      user?.role === 'student' ? userApi.getResults().catch(() => null) : Promise.resolve(null),
+    ])
+      .then(([res, resTranscript]) => {
         if (!active) return;
         const u = res.user;
         const meta = u.profileMetadata || {};
+        setTranscript(resTranscript);
         setForm({
           fullName: u.fullName || '',
           universityId: u.universityId || '',
           department: u.department || '',
           section: u.section || '',
           semester: u.semester || '',
-          cgpa: meta.cgpa || '',
+          cgpa: resTranscript?.cgpa || meta.cgpa || '',
           skillsText: Array.isArray(meta.skills) ? meta.skills.join(', ') : '',
           bio: meta.bio || '',
         });
@@ -67,7 +71,7 @@ export default function ProfilePage() {
     return () => {
       active = false;
     };
-  }, [toast]);
+  }, [toast, user?.role]);
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -391,6 +395,96 @@ export default function ProfilePage() {
           </div>
         </div>
       </div>
+
+      {/* Student Official Semester Results Transcript (Posted by Instructors) */}
+      {user?.role === 'student' && (
+        <section className="campulse-card p-6 sm:p-7 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#EFECE5]">
+            <div>
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[#1A4D3B] flex items-center gap-1.5">
+                <Award className="w-3.5 h-3.5 text-[#C8A24A]" />
+                <span>Official Academic Transcript · Bound to Student ID {form.universityId || 'Pending'}</span>
+              </p>
+              <h2 className="font-serif text-3xl text-[#112A21] mt-0.5">Semester Results</h2>
+            </div>
+
+            {transcript?.cgpa && (
+              <div className="flex items-center gap-4 px-4 py-2.5 rounded-2xl bg-[#F2F8F5] border border-[#CFE4D8]">
+                <div>
+                  <span className="block text-[9.5px] uppercase tracking-wider text-[#5A655F] font-semibold">
+                    Cumulative CGPA
+                  </span>
+                  <span className="font-serif text-2xl text-[#112A21] font-semibold">
+                    {transcript.cgpa}
+                  </span>
+                </div>
+                <div className="border-l border-[#CFE4D8] pl-4">
+                  <span className="block text-[9.5px] uppercase tracking-wider text-[#5A655F] font-semibold">
+                    Credits Graded
+                  </span>
+                  <span className="text-sm font-bold text-[#1A4D3B]">
+                    {transcript.totalCredits} cr
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {!transcript || !transcript.semesters || transcript.semesters.length === 0 ? (
+            <p className="text-sm text-[#6E7872] py-6 text-center">
+              No semester results have been posted by your instructors yet. Published course grades will appear here automatically.
+            </p>
+          ) : (
+            <div className="space-y-6">
+              {transcript.semesters.map((sem) => (
+                <div key={sem.semester} className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-[#112A21]">{sem.semester}</h3>
+                    <span className="px-3 py-1 rounded-full bg-[#F4F2EC] border border-[#E2DDD1] text-xs font-semibold text-[#1A4D3B]">
+                      Semester GPA: {Number(sem.gpa).toFixed(2)} · {sem.credits} Credits
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-[#EAE6DC] text-[10.5px] uppercase tracking-wider text-[#7D8781]">
+                          <th className="py-2.5 pr-4">Course</th>
+                          <th className="py-2.5 pr-4">Instructor</th>
+                          <th className="py-2.5 pr-4">Credits</th>
+                          <th className="py-2.5 pr-4">Grade</th>
+                          <th className="py-2.5 text-right">Grade Point</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EFECE5] text-xs">
+                        {sem.courses.map((c) => (
+                          <tr key={c.id} className="hover:bg-[#FAF9F5]">
+                            <td className="py-3 pr-4">
+                              <span className="font-mono font-bold text-[#1A4D3B] mr-2">
+                                {c.courseCode}
+                              </span>
+                              <span className="font-medium text-[#16261F]">{c.courseTitle}</span>
+                            </td>
+                            <td className="py-3 pr-4 text-[#5A655F]">{c.instructorName}</td>
+                            <td className="py-3 pr-4 text-[#5A655F]">{c.credits}</td>
+                            <td className="py-3 pr-4">
+                              <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#E6F2EC] text-[#1A4D3B] font-bold">
+                                {c.gradeLetter}
+                              </span>
+                            </td>
+                            <td className="py-3 text-right font-mono font-semibold text-[#112A21]">
+                              {Number(c.gradePoint).toFixed(2)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

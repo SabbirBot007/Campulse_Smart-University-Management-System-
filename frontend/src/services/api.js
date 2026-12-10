@@ -121,6 +121,7 @@ export const authApi = {
 export const userApi = {
   getProfile: () => api.get('/users/profile').then((r) => r.data),
   updateProfile: (payload) => api.put('/users/profile', payload).then((r) => r.data),
+  getResults: () => api.get('/users/results').then((r) => r.data),
 };
 
 export const courseApi = {
@@ -131,6 +132,10 @@ export const courseApi = {
     api.post(`/courses/${courseId}/enroll`, payload).then((r) => r.data),
   getStudents: (courseId) =>
     api.get(`/courses/${courseId}/students`).then((r) => r.data),
+  getResults: (courseId) =>
+    api.get(`/courses/${courseId}/results`).then((r) => r.data),
+  postResult: (courseId, payload) =>
+    api.post(`/courses/${courseId}/results`, payload).then((r) => r.data),
 };
 
 export const attendanceApi = {
