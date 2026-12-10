@@ -1,22 +1,30 @@
 /**
- * Lightweight WebRTC P2P DataChannel manager for Campulse Device-Link Attendance.
- * Uses public STUN + local LAN/Hotspot ICE candidates (zero extra dependencies)
- * signaled over the authenticated Socket.io connection.
+ * Strict Local-Network-Only WebRTC P2P DataChannel Manager (SHAREit-style LAN Lock).
+ *
+ * Security design:
+ * - `iceServers: []` (ZERO STUN / ZERO TURN servers) prevents NAT traversal across the internet.
+ * - Only `typ host` (local Wi-Fi / Instructor Hotspot / LAN) ICE candidates are exchanged.
+ * - A remote student at home cannot establish this DataChannel and therefore NEVER receives
+ *   the instructor's secret `p2pNonce`, keeping their attendance timer strictly at 0s.
  */
 
-const ICE_CONFIG = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-  ],
+const LOCAL_ONLY_ICE_CONFIG = {
+  iceServers: [],
 };
 
+function isLocalHostCandidate(candidate) {
+  const str = candidate?.candidate || '';
+  if (!str) return false;
+  // Strictly allow only local LAN / Hotspot `typ host` candidates; block `srflx` & `relay`
+  return /\btyp\s+host\b/i.test(str);
+}
+
 /**
- * Instructor-side host manager: creates an RTCPeerConnection + RTCDataChannel
- * for each student device that requests a presence link.
+ * Instructor-side Local P2P Host: opens a local-only WebRTC DataChannel to each
+ * connecting student and transmits the server-issued `p2pNonce` strictly over LAN P2P.
  */
 export function createInstructorP2PHost(socket, sessionId) {
-  const peers = new Map(); // studentSocketId -> { pc, dc, pingTimer, studentId }
+  const peers = new Map(); // studentSocketId -> { pc, dc, pingTimer, studentId, p2pNonce }
 
   const cleanupPeer = (studentSocketId) => {
     const entry = peers.get(studentSocketId);
@@ -33,20 +41,21 @@ export function createInstructorP2PHost(socket, sessionId) {
     sessionId: reqSessionId,
     studentSocketId,
     studentId,
+    p2pNonce,
   }) => {
-    if (reqSessionId !== sessionId || !studentSocketId) return;
+    if (reqSessionId !== sessionId || !studentSocketId || !p2pNonce) return;
     cleanupPeer(studentSocketId);
 
     if (typeof RTCPeerConnection === 'undefined') return;
 
     try {
-      const pc = new RTCPeerConnection(ICE_CONFIG);
-      const dc = pc.createDataChannel('campulse-presence', { ordered: true });
-      const entry = { pc, dc, pingTimer: null, studentId };
+      const pc = new RTCPeerConnection(LOCAL_ONLY_ICE_CONFIG);
+      const dc = pc.createDataChannel('campulse-local-presence', { ordered: true });
+      const entry = { pc, dc, pingTimer: null, studentId, p2pNonce };
       peers.set(studentSocketId, entry);
 
       pc.onicecandidate = (evt) => {
-        if (evt.candidate) {
+        if (evt.candidate && isLocalHostCandidate(evt.candidate)) {
           socket.emit('attendance:webrtc_ice', {
             targetSocketId: studentSocketId,
             sessionId,
@@ -56,10 +65,11 @@ export function createInstructorP2PHost(socket, sessionId) {
       };
 
       dc.onopen = () => {
-        socket.emit('attendance:p2p_verified', { sessionId, studentId });
+        // Send the secret P2P challenge nonce strictly over the local-LAN DataChannel
+        dc.send(JSON.stringify({ type: 'challenge', nonce: p2pNonce, ts: Date.now() }));
         entry.pingTimer = setInterval(() => {
           if (dc.readyState === 'open') {
-            dc.send(JSON.stringify({ type: 'ping', ts: Date.now() }));
+            dc.send(JSON.stringify({ type: 'challenge', nonce: p2pNonce, ts: Date.now() }));
           }
         }, 2000);
       };
@@ -67,8 +77,12 @@ export function createInstructorP2PHost(socket, sessionId) {
       dc.onmessage = (evt) => {
         try {
           const msg = JSON.parse(evt.data);
-          if (msg.type === 'pong') {
-            socket.emit('attendance:p2p_verified', { sessionId, studentId });
+          if (msg.type === 'pong' && msg.nonce === p2pNonce) {
+            socket.emit('attendance:p2p_verified', {
+              sessionId,
+              studentId,
+              nonce: p2pNonce,
+            });
           }
         } catch {}
       };
@@ -102,9 +116,9 @@ export function createInstructorP2PHost(socket, sessionId) {
   };
 
   const onIce = async ({ fromSocketId, sessionId: iceSessionId, candidate }) => {
-    if (iceSessionId !== sessionId) return;
+    if (iceSessionId !== sessionId || !isLocalHostCandidate(candidate)) return;
     const entry = peers.get(fromSocketId);
-    if (!entry || !candidate) return;
+    if (!entry) return;
     try {
       await entry.pc.addIceCandidate(new RTCIceCandidate(candidate));
     } catch {}
@@ -127,10 +141,10 @@ export function createInstructorP2PHost(socket, sessionId) {
 }
 
 /**
- * Student-side peer manager: answers the instructor's WebRTC offer, opens the
- * P2P DataChannel, responds to instructor pings, and notifies callback when P2P opens.
+ * Student-side Local P2P Client: answers the instructor's local-only WebRTC offer,
+ * receives the secret `p2pNonce` over the LAN DataChannel, and proves local proximity.
  */
-export function createStudentP2PClient(socket, sessionId, { onP2PChange } = {}) {
+export function createStudentP2PClient(socket, sessionId, { onP2PState } = {}) {
   let pc = null;
   let dc = null;
   let hostSocketId = null;
@@ -142,7 +156,7 @@ export function createStudentP2PClient(socket, sessionId, { onP2PChange } = {}) 
     } catch {}
     dc = null;
     pc = null;
-    onP2PChange?.(false);
+    onP2PState?.({ open: false, nonce: '' });
   };
 
   const onOffer = async ({ fromSocketId, sessionId: offerSessionId, sdp }) => {
@@ -153,10 +167,10 @@ export function createStudentP2PClient(socket, sessionId, { onP2PChange } = {}) 
     if (typeof RTCPeerConnection === 'undefined') return;
 
     try {
-      pc = new RTCPeerConnection(ICE_CONFIG);
+      pc = new RTCPeerConnection(LOCAL_ONLY_ICE_CONFIG);
 
       pc.onicecandidate = (evt) => {
-        if (evt.candidate && hostSocketId) {
+        if (evt.candidate && hostSocketId && isLocalHostCandidate(evt.candidate)) {
           socket.emit('attendance:webrtc_ice', {
             targetSocketId: hostSocketId,
             sessionId,
@@ -167,14 +181,13 @@ export function createStudentP2PClient(socket, sessionId, { onP2PChange } = {}) 
 
       pc.ondatachannel = (evt) => {
         dc = evt.channel;
-        dc.onopen = () => onP2PChange?.(true);
-        dc.onclose = () => onP2PChange?.(false);
+        dc.onclose = () => onP2PState?.({ open: false, nonce: '' });
         dc.onmessage = (msgEvt) => {
           try {
             const payload = JSON.parse(msgEvt.data);
-            if (payload.type === 'ping' && dc?.readyState === 'open') {
-              dc.send(JSON.stringify({ type: 'pong', ts: payload.ts }));
-              onP2PChange?.(true);
+            if (payload.type === 'challenge' && payload.nonce && dc?.readyState === 'open') {
+              dc.send(JSON.stringify({ type: 'pong', nonce: payload.nonce, ts: payload.ts }));
+              onP2PState?.({ open: true, nonce: payload.nonce });
             }
           } catch {}
         };
@@ -182,7 +195,7 @@ export function createStudentP2PClient(socket, sessionId, { onP2PChange } = {}) 
 
       pc.onconnectionstatechange = () => {
         if (['failed', 'closed', 'disconnected'].includes(pc?.connectionState)) {
-          onP2PChange?.(false);
+          onP2PState?.({ open: false, nonce: '', failed: pc?.connectionState === 'failed' });
         }
       };
 
@@ -201,7 +214,7 @@ export function createStudentP2PClient(socket, sessionId, { onP2PChange } = {}) 
   };
 
   const onIce = async ({ sessionId: iceSessionId, candidate }) => {
-    if (iceSessionId !== sessionId || !pc || !candidate) return;
+    if (iceSessionId !== sessionId || !pc || !isLocalHostCandidate(candidate)) return;
     try {
       await pc.addIceCandidate(new RTCIceCandidate(candidate));
     } catch {}

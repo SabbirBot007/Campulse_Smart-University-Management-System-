@@ -167,16 +167,24 @@ function initializeAttendanceSocket(io) {
         socket.join(`session:${sessionId}`);
         const { entry, peer } = presenceStore.upsertPeer(sessionId, user, socket.id);
 
-        // Notify instructor's host device to initiate a direct WebRTC DataChannel offer
-        if (entry.hostSocketId) {
-          io.to(entry.hostSocketId).emit('attendance:peer_request', {
-            sessionId,
-            studentSocketId: socket.id,
-            studentId: user.id,
-            fullName: user.full_name,
-            universityId: user.university_id,
+        if (!entry.hostSocketId) {
+          return respond({
+            success: false,
+            error:
+              'Instructor host device is offline. Ask your instructor to keep the Live Sessions screen open.',
           });
         }
+
+        // Deliver the secret P2P challenge nonce ONLY to the instructor host device.
+        // The instructor transmits it solely over the local-LAN WebRTC DataChannel.
+        io.to(entry.hostSocketId).emit('attendance:peer_request', {
+          sessionId,
+          studentSocketId: socket.id,
+          studentId: user.id,
+          fullName: user.full_name,
+          universityId: user.university_id,
+          p2pNonce: peer.p2pNonce,
+        });
 
         const snapshot = presenceStore.serializePresence(sessionId);
         io.to(`session:${sessionId}`).emit('attendance:presence_update', snapshot);
@@ -184,8 +192,8 @@ function initializeAttendanceSocket(io) {
           success: true,
           requiredSeconds: entry.requiredSeconds,
           connectedSeconds: Math.floor(peer.connectedSeconds),
-          hostOnline: Boolean(entry.hostSocketId),
-          hostSocketId: entry.hostSocketId,
+          hostOnline: true,
+          localOnlyP2P: true,
         });
       } catch (_err) {
         return respond({ success: false, error: 'Failed to connect device to session' });
@@ -223,10 +231,10 @@ function initializeAttendanceSocket(io) {
       }
     });
 
-    // Instructor confirms direct WebRTC P2P DataChannel ping/pong succeeded with student device
-    socket.on('attendance:p2p_verified', ({ sessionId, studentId }) => {
+    // Instructor confirms direct local WebRTC P2P DataChannel ping/pong succeeded with student device
+    socket.on('attendance:p2p_verified', ({ sessionId, studentId, nonce }) => {
       if (!['instructor', 'admin'].includes(user.role)) return;
-      if (presenceStore.markPeerP2P(sessionId, studentId)) {
+      if (presenceStore.markPeerP2PByHost(sessionId, studentId, nonce)) {
         io.to(`session:${sessionId}`).emit(
           'attendance:presence_update',
           presenceStore.serializePresence(sessionId)
@@ -234,8 +242,8 @@ function initializeAttendanceSocket(io) {
       }
     });
 
-    // Server-authoritative sustained connection heartbeat (every ~2s while student device stays linked)
-    socket.on('attendance:presence_heartbeat', async ({ sessionId, p2pOpen = false }, ack) => {
+    // Server-authoritative sustained connection heartbeat (strictly requires local WebRTC P2P nonce)
+    socket.on('attendance:presence_heartbeat', async ({ sessionId, p2pNonce = '' }, ack) => {
       const respond = (p) => typeof ack === 'function' && ack(p);
       try {
         if (user.role !== 'student') return respond({ success: false });
@@ -252,7 +260,7 @@ function initializeAttendanceSocket(io) {
           return respond({ success: false, error: 'Session closed or expired' });
         }
 
-        const tick = presenceStore.recordHeartbeat(sessionId, user.id, { p2pOpen });
+        const tick = presenceStore.recordHeartbeat(sessionId, user.id, { p2pNonce });
         if (!tick) {
           return respond({ success: false, error: 'Device link not registered' });
         }
@@ -262,6 +270,7 @@ function initializeAttendanceSocket(io) {
           return respond({
             success: true,
             verified: true,
+            localP2PActive: true,
             connectedSeconds: tick.entry.requiredSeconds,
             requiredSeconds: tick.entry.requiredSeconds,
             linkMode: tick.peer.linkMode,
@@ -277,6 +286,7 @@ function initializeAttendanceSocket(io) {
         return respond({
           success: true,
           verified: tick.peer.verified,
+          localP2PActive: tick.localP2PActive,
           connectedSeconds: Math.floor(tick.peer.connectedSeconds),
           requiredSeconds: tick.entry.requiredSeconds,
           linkMode: tick.peer.linkMode,

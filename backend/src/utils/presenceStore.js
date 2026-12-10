@@ -1,8 +1,18 @@
 /**
- * In-memory real-time device presence registry for live attendance sessions.
- * Tracks instructor host sockets, connected student devices, WebRTC P2P link status,
- * and server-verified sustained connection duration (anti-tamper server clock).
+ * Strict Local-Network WebRTC P2P Presence Store for Campulse Attendance.
+ *
+ * Anti-proxy security model:
+ * 1. When a student requests to join a session, the server generates a cryptographic
+ *    `p2pNonce` and delivers it ONLY to the Instructor's Host Device over Socket.io.
+ * 2. The Instructor's browser sends `p2pNonce` ONLY across a Zero-STUN, local-LAN
+ *    WebRTC RTCDataChannel (`iceServers: []`, `typ host` candidates only).
+ * 3. A student at home on another network cannot complete a local-only WebRTC P2P
+ *    handshake, never receives `p2pNonce`, and receives 0 credited seconds.
+ * 4. Attendance duration increments strictly on the server clock ONLY while the
+ *    direct local P2P DataChannel challenge is verified and live.
  */
+
+const crypto = require('crypto');
 
 const sessions = new Map();
 
@@ -50,12 +60,17 @@ function upsertPeer(sessionId, student, socketId) {
   const entry = ensureSession(sessionId);
   const existing = entry.peers.get(student.id);
   const now = Date.now();
+  const freshNonce = `P2P-${crypto.randomBytes(12).toString('hex')}`;
 
   if (existing) {
     existing.socketId = socketId;
     existing.connected = true;
+    existing.p2pEstablished = false;
+    existing.p2pNonce = freshNonce;
+    existing.lastP2PPongAt = 0;
     existing.lastTickAt = now;
-    existing.status = existing.verified ? 'verified' : 'connecting';
+    existing.linkMode = 'waiting-local-p2p';
+    existing.status = existing.verified ? 'verified' : 'pairing';
     return { entry, peer: existing };
   }
 
@@ -66,27 +81,78 @@ function upsertPeer(sessionId, student, socketId) {
     socketId,
     connected: true,
     p2pEstablished: false,
-    linkMode: 'signaling', // 'signaling' | 'webrtc-p2p' | 'socket-relay'
+    p2pNonce: freshNonce,
+    lastP2PPongAt: 0,
+    linkMode: 'waiting-local-p2p', // 'waiting-local-p2p' | 'webrtc-p2p-local'
     connectedSeconds: 0,
     requiredSeconds: entry.requiredSeconds,
     startedAt: new Date(now).toISOString(),
     lastTickAt: now,
     verified: false,
-    status: 'connecting', // 'connecting' | 'connected' | 'verified' | 'disconnected'
+    status: 'pairing', // 'pairing' | 'connected' | 'verified' | 'disconnected'
   };
   entry.peers.set(student.id, peer);
   return { entry, peer };
 }
 
-function recordHeartbeat(sessionId, studentId, { p2pOpen = false } = {}) {
+function markPeerP2PByHost(sessionId, studentId, nonce) {
+  const entry = sessions.get(sessionId);
+  const peer = entry?.peers.get(studentId);
+  if (!peer || !peer.connected) return null;
+  if (nonce && peer.p2pNonce !== nonce) return null;
+
+  const now = Date.now();
+  if (!peer.p2pEstablished) {
+    peer.lastTickAt = now;
+  }
+  peer.p2pEstablished = true;
+  peer.lastP2PPongAt = now;
+  peer.linkMode = 'webrtc-p2p-local';
+  if (!peer.verified) peer.status = 'connected';
+  return { entry, peer };
+}
+
+function recordHeartbeat(sessionId, studentId, { p2pNonce = '' } = {}) {
   const entry = sessions.get(sessionId);
   if (!entry) return null;
   const peer = entry.peers.get(studentId);
   if (!peer || !peer.connected) return null;
 
   const now = Date.now();
+
+  // Strict Zero-STUN Local P2P Proof:
+  // Student MUST prove receipt of the instructor's local-DataChannel nonce
+  // AND the instructor host must be online (with recent P2P pong if host confirmed).
+  const nonceMatches = Boolean(p2pNonce && peer.p2pNonce && p2pNonce === peer.p2pNonce);
+  if (nonceMatches) {
+    if (!peer.p2pEstablished) {
+      peer.lastTickAt = now;
+    }
+    peer.p2pEstablished = true;
+    peer.linkMode = 'webrtc-p2p-local';
+    if (!peer.verified) peer.status = 'connected';
+  }
+
+  const hostPongFresh = peer.lastP2PPongAt === 0 || now - peer.lastP2PPongAt <= 8000;
+  const localP2PActive = Boolean(entry.hostSocketId && peer.p2pEstablished && nonceMatches && hostPongFresh);
+
+  if (!localP2PActive) {
+    // Do NOT credit any seconds without verified local-network WebRTC DataChannel
+    peer.lastTickAt = now;
+    if (!peer.verified) {
+      peer.linkMode = 'waiting-local-p2p';
+      peer.status = 'pairing';
+    }
+    return {
+      entry,
+      peer,
+      localP2PActive: false,
+      reachedTarget: false,
+    };
+  }
+
   const elapsedSec = Math.max(0, (now - peer.lastTickAt) / 1000);
-  // Anti-cheat cap: at most 4 seconds credited per heartbeat tick
+  // Anti-cheat cap: max 4s per heartbeat tick
   const credited = Math.min(elapsedSec, 4);
 
   if (!peer.verified) {
@@ -97,24 +163,13 @@ function recordHeartbeat(sessionId, studentId, { p2pOpen = false } = {}) {
   }
 
   peer.lastTickAt = now;
-  if (p2pOpen) {
-    peer.p2pEstablished = true;
-    peer.linkMode = 'webrtc-p2p';
-  } else if (peer.linkMode === 'signaling') {
-    peer.linkMode = 'socket-relay';
-  }
 
-  return { entry, peer, reachedTarget: peer.connectedSeconds >= entry.requiredSeconds };
-}
-
-function markPeerP2P(sessionId, studentId) {
-  const entry = sessions.get(sessionId);
-  const peer = entry?.peers.get(studentId);
-  if (!peer) return null;
-  peer.p2pEstablished = true;
-  peer.linkMode = 'webrtc-p2p';
-  if (!peer.verified) peer.status = 'connected';
-  return { entry, peer };
+  return {
+    entry,
+    peer,
+    localP2PActive: true,
+    reachedTarget: peer.connectedSeconds >= entry.requiredSeconds,
+  };
 }
 
 function markPeerVerified(sessionId, studentId) {
@@ -133,8 +188,10 @@ function disconnectPeerBySocket(socketId) {
     for (const peer of entry.peers.values()) {
       if (peer.socketId === socketId && peer.connected) {
         peer.connected = false;
+        peer.p2pEstablished = false;
         if (!peer.verified) {
           peer.status = 'disconnected';
+          peer.linkMode = 'waiting-local-p2p';
         }
         affected.push(sessionId);
       }
@@ -148,7 +205,11 @@ function disconnectPeer(sessionId, studentId) {
   const peer = entry?.peers.get(studentId);
   if (!peer) return null;
   peer.connected = false;
-  if (!peer.verified) peer.status = 'disconnected';
+  peer.p2pEstablished = false;
+  if (!peer.verified) {
+    peer.status = 'disconnected';
+    peer.linkMode = 'waiting-local-p2p';
+  }
   return entry;
 }
 
@@ -163,6 +224,7 @@ function serializePresence(sessionId) {
       sessionId,
       requiredSeconds: 30,
       hostOnline: false,
+      localOnlyP2P: true,
       peers: [],
     };
   }
@@ -170,6 +232,7 @@ function serializePresence(sessionId) {
     sessionId,
     requiredSeconds: entry.requiredSeconds,
     hostOnline: Boolean(entry.hostSocketId),
+    localOnlyP2P: true,
     peers: Array.from(entry.peers.values()).map((p) => ({
       studentId: p.studentId,
       fullName: p.fullName,
@@ -192,7 +255,7 @@ module.exports = {
   clearHostSocket,
   upsertPeer,
   recordHeartbeat,
-  markPeerP2P,
+  markPeerP2PByHost,
   markPeerVerified,
   disconnectPeerBySocket,
   disconnectPeer,

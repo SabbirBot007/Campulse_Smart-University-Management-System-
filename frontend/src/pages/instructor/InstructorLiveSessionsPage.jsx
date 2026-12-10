@@ -509,16 +509,16 @@ export default function InstructorLiveSessionsPage() {
                               className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                                 !peer.connected
                                   ? 'bg-red-50 text-red-700'
-                                  : peer.linkMode === 'webrtc-p2p'
+                                  : peer.linkMode === 'webrtc-p2p-local'
                                   ? 'bg-[#E6F2EC] text-[#1A4D3B]'
                                   : 'bg-amber-50 text-amber-800'
                               }`}
                             >
                               {!peer.connected
                                 ? 'Disconnected'
-                                : peer.linkMode === 'webrtc-p2p'
-                                ? 'WebRTC P2P Direct'
-                                : 'Live Socket Link'}
+                                : peer.linkMode === 'webrtc-p2p-local'
+                                ? 'Local Wi-Fi P2P Verified'
+                                : 'Awaiting Local P2P (Blocked if Remote)'}
                             </span>
                             <p className="text-[11px] font-mono font-semibold text-[#112A21] mt-0.5">
                               {peer.connectedSeconds}s / {peer.requiredSeconds}s

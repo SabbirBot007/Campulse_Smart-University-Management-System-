@@ -37,9 +37,10 @@ export default function StudentAttendancePage() {
   const [enrollingId, setEnrollingId] = useState(null);
   const [tick, setTick] = useState(0);
 
-  // Live Device-Link presence state (student device <-> instructor host)
+  // Live Device-Link presence state (strict Same-Wi-Fi / Hotspot WebRTC P2P)
   const [linkedSession, setLinkedSession] = useState(null);
-  // { sessionId, courseCode, courseId, connectedSeconds, requiredSeconds, p2pOpen, linkMode }
+  // { sessionId, courseCode, courseId, connectedSeconds, requiredSeconds, p2pOpen, p2pFailed, linkMode, startedAt }
+  const p2pNonceRef = useRef('');
   const p2pOpenRef = useRef(false);
   const p2pClientRef = useRef(null);
   const heartbeatTimerRef = useRef(null);
@@ -86,6 +87,7 @@ export default function StudentAttendancePage() {
       p2pClientRef.current = null;
     }
     p2pOpenRef.current = false;
+    p2pNonceRef.current = '';
     const sid = sessionIdOverride;
     if (notifyServer && sid) {
       getSocket()?.emit('attendance:disconnect_device', { sessionId: sid });
@@ -166,13 +168,20 @@ export default function StudentAttendancePage() {
 
     setConnectingId(session.sessionId);
 
-    // Prepare WebRTC P2P client listener BEFORE emitting connect_device so offer is caught immediately
+    // Prepare strict Local-LAN WebRTC P2P client listener BEFORE emitting connect_device
     p2pClientRef.current = createStudentP2PClient(socket, session.sessionId, {
-      onP2PChange: (isOpen) => {
-        p2pOpenRef.current = isOpen;
+      onP2PState: ({ open, nonce, failed }) => {
+        p2pOpenRef.current = Boolean(open);
+        if (nonce) p2pNonceRef.current = nonce;
+        if (!open) p2pNonceRef.current = '';
         setLinkedSession((prev) =>
           prev && prev.sessionId === session.sessionId
-            ? { ...prev, p2pOpen: isOpen, linkMode: isOpen ? 'webrtc-p2p' : prev.linkMode }
+            ? {
+                ...prev,
+                p2pOpen: Boolean(open),
+                p2pFailed: Boolean(failed),
+                linkMode: open ? 'webrtc-p2p-local' : 'waiting-local-p2p',
+              }
             : prev
         );
       },
@@ -197,6 +206,7 @@ export default function StudentAttendancePage() {
         }
 
         const reqSec = ack.requiredSeconds || session.requiredSeconds || 30;
+        const startedAt = Date.now();
         setLinkedSession({
           sessionId: session.sessionId,
           courseId: session.courseId,
@@ -204,19 +214,21 @@ export default function StudentAttendancePage() {
           connectedSeconds: ack.connectedSeconds || 0,
           requiredSeconds: reqSec,
           p2pOpen: p2pOpenRef.current,
-          linkMode: p2pOpenRef.current ? 'webrtc-p2p' : 'socket-relay',
+          p2pFailed: false,
+          linkMode: p2pOpenRef.current ? 'webrtc-p2p-local' : 'waiting-local-p2p',
+          startedAt,
         });
 
         toast.info(
-          `Device linked to ${session.courseCode}! Stay connected for ${reqSec}s to complete attendance.`,
-          'Device Connected'
+          `Pairing with instructor over local Wi-Fi / Hotspot... Stay connected ${reqSec}s once linked.`,
+          'Local P2P Pairing'
         );
 
-        // Server-verified heartbeat every 2 seconds until sustained timestamp is satisfied
+        // Server-verified heartbeat every 2 seconds (requires secret local WebRTC P2P nonce)
         heartbeatTimerRef.current = setInterval(() => {
           socket.emit(
             'attendance:presence_heartbeat',
-            { sessionId: session.sessionId, p2pOpen: p2pOpenRef.current },
+            { sessionId: session.sessionId, p2pNonce: p2pNonceRef.current },
             (hb) => {
               if (!hb?.success) {
                 if (hb?.error) {
@@ -230,7 +242,7 @@ export default function StudentAttendancePage() {
               if (hb.verified) {
                 stopDeviceLink(false);
                 toast.success(
-                  `Presence verified for ${session.courseCode} (${reqSec}s sustained link)! Marked PRESENT.`,
+                  `Local P2P presence verified for ${session.courseCode} (${reqSec}s)! Marked PRESENT.`,
                   'Attendance Recorded'
                 );
                 setTokensBySession((p) => ({ ...p, [session.sessionId]: '' }));
@@ -241,6 +253,7 @@ export default function StudentAttendancePage() {
                 return;
               }
 
+              const timedOut = !hb.localP2PActive && Date.now() - startedAt > 10000;
               setLinkedSession((prev) =>
                 prev && prev.sessionId === session.sessionId
                   ? {
@@ -248,7 +261,8 @@ export default function StudentAttendancePage() {
                       connectedSeconds: hb.connectedSeconds,
                       requiredSeconds: hb.requiredSeconds,
                       linkMode: hb.linkMode,
-                      p2pOpen: p2pOpenRef.current,
+                      p2pOpen: Boolean(hb.localP2PActive),
+                      p2pFailed: prev.p2pFailed || timedOut,
                     }
                   : prev
               );
@@ -383,11 +397,15 @@ export default function StudentAttendancePage() {
                     ) : isLinkedHere ? (
                       <div className="p-4 rounded-xl bg-[#112A21] text-white space-y-3">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#7CE3B0]">
+                          <span
+                            className={`inline-flex items-center gap-2 text-xs font-semibold ${
+                              linkedSession.p2pOpen ? 'text-[#7CE3B0]' : 'text-[#DCBC6D]'
+                            }`}
+                          >
                             <Smartphone className="w-4 h-4 animate-pulse" />
-                            {linkedSession.p2pOpen || linkedSession.linkMode === 'webrtc-p2p'
-                              ? 'WebRTC P2P Direct Link Active'
-                              : 'Connected to Instructor Session'}
+                            {linkedSession.p2pOpen
+                              ? 'Local Wi-Fi / Hotspot P2P Verified'
+                              : 'Waiting for Local Wi-Fi / Hotspot Link...'}
                           </span>
                           <span className="font-mono text-sm font-bold text-[#DCBC6D]">
                             {linkedSession.connectedSeconds}s / {linkedSession.requiredSeconds}s
@@ -396,13 +414,25 @@ export default function StudentAttendancePage() {
 
                         <div className="w-full h-2.5 rounded-full bg-white/15 overflow-hidden">
                           <div
-                            className="h-full rounded-full bg-[#DCBC6D] transition-all duration-500"
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              linkedSession.p2pOpen ? 'bg-[#7CE3B0]' : 'bg-[#DCBC6D]'
+                            }`}
                             style={{ width: `${linkPct}%` }}
                           />
                         </div>
 
+                        {linkedSession.p2pFailed && !linkedSession.p2pOpen && (
+                          <div className="p-2.5 rounded-lg bg-red-950/70 border border-red-700/60 text-[11px] text-red-200 leading-relaxed">
+                            <strong>Remote / Different Network Blocked:</strong> Could not establish a direct local WebRTC link. Connect your phone to the same classroom Wi-Fi or instructor hotspot to begin counting attendance.
+                          </div>
+                        )}
+
                         <div className="flex items-center justify-between text-[11px] text-[#B5C9C0]">
-                          <span>Keep this screen open until timer finishes...</span>
+                          <span>
+                            {linkedSession.p2pOpen
+                              ? 'Direct local P2P link active — stay connected...'
+                              : 'Timer starts only when local P2P connects.'}
+                          </span>
                           <button
                             type="button"
                             onClick={() => stopDeviceLink(true, session.sessionId)}
