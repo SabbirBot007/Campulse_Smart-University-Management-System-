@@ -13,27 +13,30 @@
 
 ## Project Description
 
-**Campulse** is a unified, role-based academic portal serving students, instructors, and administrators at **Northern University of Business & Technology Khulna (NUBTK)**. It consolidates fragmented campus workflows—real-time attendance tracking, AI lecture summarization, LaTeX resume generation, and administrative guidance—into one cohesive full-stack web application.
+**Campulse** is a unified, role-based academic portal serving students, instructors, and administrators at **Northern University of Business & Technology Khulna (NUBTK)**. It consolidates fragmented campus workflows—anti-proxy classroom attendance, semester result publishing, AI lecture summarization, LaTeX resume generation, and administrative guidance—into one cohesive full-stack web application.
 
 ### Core Capabilities
 
-1. **Role-Based Authentication & Access Control (JWT + RBAC)**
-   Secure bcrypt + JWT authentication with Google OAuth 2.0 support, server-side logout revocation (`token_version`), protected routes, and dedicated portals for Students, Instructors, and Administrators.
+1. **Role-Based Authentication, Real Google OAuth 2.0 & Student Onboarding**
+   Secure bcrypt + JWT authentication, real Google Identity Services (GIS) OAuth 2.0, automatic post-Google-login student academic onboarding (Student ID, Department, Section, Semester), server-side logout revocation (`token_version`), and RBAC workspaces for Students, Instructors, and Administrators.
 
-2. **Real-Time WebSocket Attendance Engine**
-   Instructor-hosted time-bound attendance windows over Socket.io with copyable verification tokens, duplicate-proof student check-ins, and live streaming classroom rosters.
+2. **Anti-Proxy Local-Only WebRTC P2P Attendance & Sustained Presence Timer**
+   Instructor-hosted device sessions over Socket.io + Zero-STUN (`iceServers: []`, `typ host`-only) local-LAN WebRTC DataChannels with server-generated per-student challenge nonces. Students on the same classroom Wi-Fi/hotspot must stay connected for the instructor's required timestamp (e.g., 15s–120s) to be automatically marked `Present`; remote home connections are blocked at `0s`.
 
-3. **Visual Activity & Attendance Heatmaps**
+3. **Instructor Semester Result Posting & Official Student Transcript**
+   Instructors publish end-of-semester course grades (NUBTK 4.00 scale) bound strictly to each student's `university_id`. The backend automatically calculates cumulative CGPA, semester GPA, and academic standing; students view a read-only official transcript on their profile.
+
+4. **Visual Activity & Attendance Heatmaps**
    Circular attendance rings, 12-week contribution heatmaps, cohort session bar charts, and NUBTK 75% exam-eligibility indicators.
 
-4. **AI Study Hub (Intelligent Lecture Summarizer)**
+5. **AI Study Hub (Intelligent Lecture Summarizer)**
    Upload `.pdf`, `.pptx`, `.txt`, or `.md` lecture slides to automatically extract condensed study notes, key definitions, mathematical formulas, and core concepts.
 
-5. **AI & Manual LaTeX Resume Studio**
+6. **AI & Manual LaTeX Resume Studio**
    Guided academic resume builder and raw `.tex` source editor with live A4 preview, `422` syntax error diagnostics, and downloadable compiled PDFs.
 
-6. **Grounded Campus Administrative Assistant**
-   Conversational virtual assistant grounded in the NUBTK institutional knowledge base (accessible both as a full-page AI view and as a floating slide-over drawer across the app).
+7. **Grounded Campus Administrative Assistant & Scalable Admin Console**
+   Conversational virtual assistant grounded in the NUBTK knowledge base, paired with an Admin panel featuring live system telemetry, RBAC role control, Search-by-Student-ID course enrollment, and Knowledge Base CRUD.
 
 ---
 
@@ -41,9 +44,9 @@
 
 | Layer | Technologies | Purpose |
 |-------|--------------|---------|
-| **Frontend** | React 19, Vite 6, Tailwind CSS v4, React Router v7, Axios, Socket.io Client, Lucide Icons | Editorial component-driven UI, RBAC routing, responsive Desktop/Tablet/Mobile layout, live WebSocket updates |
-| **Backend** | Node.js, Express.js, Socket.io | Modular REST APIs, real-time attendance rooms, unified static SPA serving |
-| **Database** | PostgreSQL (Hosted on Supabase) | 9 normalized relational tables with UUID keys, constraints, triggers, and indexes |
+| **Frontend** | React 19, Vite 6, Tailwind CSS v4, React Router v7, Axios, Socket.io Client, WebRTC DataChannel, Google GIS | Editorial component-driven UI, RBAC routing, responsive Desktop/Tablet/Mobile layout, local P2P device pairing |
+| **Backend** | Node.js, Express.js, Socket.io | Modular REST APIs, WebRTC P2P signaling & presence verification, unified static SPA serving |
+| **Database** | PostgreSQL (Hosted on Supabase) | 10 normalized relational tables (including `semester_results`) with UUID keys, constraints, triggers, and indexes |
 | **AI / LLM** | OpenRouter & Hugging Face Inference APIs (+ deterministic fallbacks) | Lecture summarization, LaTeX CV generation, and grounded campus Q&A |
 | **LaTeX Pipeline** | Node.js LaTeX validator + PDFKit compiler | Syntax validation and downloadable PDF resume compilation |
 
@@ -58,25 +61,25 @@
 │   │   ├── components/layout/       # AppShell (Sidebar + Mobile Bottom Nav), ProtectedRoute, CampusAssistantDrawer
 │   │   ├── components/ui/           # BrandLogo, FormField, ConfirmDialog, ToastContainer, LoadingState, Visualizations
 │   │   ├── context/                 # AuthContext (JWT + Socket.io), ToastContext (Toasts + Confirm Dialogs)
-│   │   ├── pages/public/            # LandingPage, LoginPage, RegisterPage, UnauthorizedPage
-│   │   ├── pages/shared/            # ProfilePage, AssistantPage
+│   │   ├── pages/public/            # LandingPage, LoginPage (Google GIS), RegisterPage, UnauthorizedPage
+│   │   ├── pages/shared/            # CompleteProfilePage (Onboarding), ProfilePage (+ Transcript), AssistantPage
 │   │   ├── pages/student/           # StudentOverviewPage, StudentAttendancePage, StudentStudyHubPage, StudentResumeStudioPage
 │   │   ├── pages/instructor/        # InstructorOverviewPage, InstructorLiveSessionsPage, InstructorCoursesPage, InstructorAnalyticsPage
 │   │   ├── pages/admin/             # AdminOverviewPage, AdminPeoplePage, AdminCoursesPage, AdminSystemPage
-│   │   ├── services/                # api.js (Axios + 24 endpoint wrappers), socket.js (Socket.io client)
+│   │   ├── services/                # api.js (Axios wrappers), socket.js (Socket.io), webrtcPresence.js (Local-Only P2P)
 │   │   └── utils/                   # validation.js, format.js
 │   ├── .env.example
 │   ├── vite.config.js
 │   └── package.json
 ├── backend/                         # Node.js + Express + Socket.io REST & WebSocket API
-│   ├── src/                         # config, controllers, middleware, routes, sockets, utils, app.js, server.js
+│   ├── src/                         # config, controllers (+ result.controller.js), middleware, routes, sockets, utils (+ presenceStore.js)
 │   ├── scripts/                     # migrate.js, seed.js, test-api.js
 │   ├── .env.example
 │   └── package.json
 ├── database/
-│   ├── schema.sql                   # PostgreSQL DDL (9 tables, enums, constraints, indexes, triggers)
+│   ├── schema.sql                   # PostgreSQL DDL (10 tables incl. semester_results, enums, constraints, indexes, triggers)
 │   └── seed.sql                     # Initial NUBTK campus knowledge base seed data
-├── screenshots/                     # Live Desktop & Mobile UI screenshots (15 captures)
+├── screenshots/                     # Live Desktop & Mobile UI screenshots (17 captures)
 ├── documentation/
 │   ├── CSE4104-7E-T01_FrontendProgress.pdf
 │   ├── CSE4104-7E-T01_UI_Screenshots.pdf
@@ -98,7 +101,7 @@
 ### 1. Configure Environment
 ```bash
 cp backend/.env.example backend/.env
-# Fill in your Supabase DATABASE_URL, DIRECT_URL, and JWT_SECRET in backend/.env
+# Fill in your Supabase DATABASE_URL, DIRECT_URL, JWT_SECRET, and optional GOOGLE_CLIENT_ID in backend/.env
 ```
 
 ### 2. Install Dependencies & Seed Database
@@ -136,15 +139,14 @@ npm run dev
 | Module | Method | Endpoint | Access |
 | :--- | :--- | :--- | :--- |
 | Health | `GET` | `/api/health` | Public |
-| Auth | `POST` | `/api/auth/register`, `/api/auth/login`, `/api/auth/google` | Public |
-| Auth | `POST` / `GET` | `/api/auth/logout`, `/api/auth/me` | Authenticated |
-| Users | `GET` / `PUT` | `/api/users/profile` | Authenticated |
-| Courses | `GET` / `POST` | `/api/courses`, `/api/courses/:courseId/enroll`, `/api/courses/:courseId/students` | Auth / Role-based |
-| Attendance | `POST` / `PATCH` / `GET` | `/api/attendance/sessions`, `/active`, `/:id/close`, `/checkin`, `/heatmap/:courseId` | Role-based + Socket.io |
+| Auth | `GET` / `POST` | `/api/auth/config`, `/register`, `/login`, `/google`, `/logout`, `/me` | Public / Auth |
+| Profile & Results | `GET` / `PUT` | `/api/users/profile`, `/api/users/results` | Authenticated |
+| Courses & Grading | `GET` / `POST` | `/api/courses`, `/:id/enroll`, `/:id/students`, `/:id/results` | Auth / Role-based |
+| Local P2P Attendance | `POST` / `PATCH` / `GET` | `/api/attendance/sessions`, `/active`, `/:id/close`, `/heatmap/:courseId` + Socket.io/WebRTC P2P | Role-based |
 | CV Builder | `POST` / `GET` / `PUT` / `DELETE` | `/api/cv/generate`, `/api/cv/compile`, `/api/cv`, `/api/cv/:id` | Student |
 | Summarizer | `POST` / `GET` / `DELETE` | `/api/summarizer/upload`, `/api/summarizer/history`, `/api/summarizer/:id` | Authenticated |
 | Assistant | `POST` / `GET` | `/api/assistant/chat`, `/api/assistant/history` | Authenticated |
-| Admin | `GET` / `POST` / `PATCH` / `DELETE` | `/api/admin/knowledge`, `/api/admin/users`, `/api/admin/users/:id/role`, `/api/admin/stats` | Admin |
+| Admin | `GET` / `POST` / `PATCH` / `DELETE` | `/api/admin/knowledge`, `/api/admin/users`, `/api/admin/users/:id/role`, `/api/admin/users/:id/result`, `/api/admin/stats` | Admin |
 
 ---
 
@@ -154,9 +156,9 @@ npm run dev
 | :---: | :---: |
 | ![Home Page](screenshots/01-home-landing-desktop.png) | ![Student Dashboard](screenshots/04-student-dashboard-desktop.png) |
 
-| Instructor Dashboard | Admin Overview |
+| Instructor P2P Host & Grading | Admin Course Registry (Search by ID) |
 | :---: | :---: |
-| ![Instructor Dashboard](screenshots/10-instructor-dashboard-desktop.png) | ![Admin Dashboard](screenshots/12-admin-dashboard-desktop.png) |
+| ![Instructor Grading](screenshots/12-instructor-courses-grading-desktop.png) | ![Admin Course Registry](screenshots/14-admin-course-registry-search-desktop.png) |
 
 ---
 
