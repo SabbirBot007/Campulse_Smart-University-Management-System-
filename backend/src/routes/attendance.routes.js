@@ -9,6 +9,7 @@ const router = express.Router();
 const startSessionSchema = z.object({
   courseId: z.string().uuid('Valid courseId UUID is required'),
   durationMinutes: z.number().int().min(1).max(180).optional().default(10),
+  requiredSeconds: z.number().int().min(5).max(600).optional().default(30),
 });
 
 const checkInSchema = z.object({

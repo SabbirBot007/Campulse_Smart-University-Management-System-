@@ -8,10 +8,13 @@ import {
   Clock,
   Users,
   CheckCircle2,
+  Wifi,
+  Smartphone,
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { attendanceApi, userApi, parseApiError } from '../../services/api';
-import { getSocket } from '../../services/socket';
+import { connectSocket, getSocket } from '../../services/socket';
+import { createInstructorP2PHost } from '../../services/webrtcPresence';
 import { formatCountdown, formatTime } from '../../utils/format';
 import FormField, { inputBaseClass } from '../../components/ui/FormField';
 import EmptyState from '../../components/ui/EmptyState';
@@ -25,10 +28,12 @@ export default function InstructorLiveSessionsPage() {
   const [activeSessions, setActiveSessions] = useState([]);
   const [selectedSessionId, setSelectedSessionId] = useState('');
   const [sessionDetail, setSessionDetail] = useState(null);
+  const [presence, setPresence] = useState(null);
 
   // New session form
   const [courseId, setCourseId] = useState('');
   const [durationMinutes, setDurationMinutes] = useState('15');
+  const [requiredSeconds, setRequiredSeconds] = useState('30');
   const [formError, setFormError] = useState('');
   const [starting, setStarting] = useState(false);
   const [closingId, setClosingId] = useState(null);
@@ -55,6 +60,7 @@ export default function InstructorLiveSessionsPage() {
       } else {
         setSelectedSessionId('');
         setSessionDetail(null);
+        setPresence(null);
       }
     } catch (err) {
       toast.error(parseApiError(err).message, 'Live Sessions Error');
@@ -73,85 +79,120 @@ export default function InstructorLiveSessionsPage() {
     return () => clearInterval(t);
   }, [activeSessions.length]);
 
-  // Fetch selected session roster + join Socket.io room
+  // Register Instructor as WebRTC P2P Host Device + subscribe to live presence & verified roster
   useEffect(() => {
     if (!selectedSessionId) return undefined;
     let mounted = true;
+
     attendanceApi
       .getSessionDetails(selectedSessionId)
       .then((res) => {
-        if (mounted) setSessionDetail(res);
+        if (!mounted) return;
+        setSessionDetail(res);
+        if (res.presence) setPresence(res.presence);
       })
       .catch(() => {});
 
-    const socket = getSocket();
-    if (socket) {
-      socket.emit('attendance:join_session', { sessionId: selectedSessionId });
-
-      const onCheckedIn = (payload) => {
-        if (payload.sessionId !== selectedSessionId) return;
-        toast.success(`${payload.fullName} checked in!`, 'Live Check-In');
-        setSessionDetail((prev) => {
-          if (!prev) return prev;
-          const exists = prev.roster.some((r) => r.studentId === payload.studentId);
-          if (exists) return prev;
-          return {
-            ...prev,
-            totalPresent: prev.totalPresent + 1,
-            roster: [
-              ...prev.roster,
-              {
-                id: `${payload.studentId}-${Date.now()}`,
-                studentId: payload.studentId,
-                universityId: payload.universityId,
-                fullName: payload.fullName,
-                status: payload.status,
-                checkedInAt: payload.checkedInAt,
-              },
-            ],
-          };
-        });
-        setActiveSessions((prev) =>
-          prev.map((s) =>
-            s.sessionId === selectedSessionId
-              ? { ...s, checkedInCount: (s.checkedInCount || 0) + 1 }
-              : s
-          )
-        );
-      };
-
-      socket.on('attendance:checked_in', onCheckedIn);
+    const socket = getSocket() || connectSocket();
+    if (!socket) {
       return () => {
         mounted = false;
-        socket.emit('attendance:leave_session', { sessionId: selectedSessionId });
-        socket.off('attendance:checked_in', onCheckedIn);
       };
     }
 
+    const p2pHost = createInstructorP2PHost(socket, selectedSessionId);
+
+    const registerHost = () => {
+      socket.emit('attendance:host_device', { sessionId: selectedSessionId }, (ack) => {
+        if (mounted && ack?.presence) {
+          setPresence(ack.presence);
+        }
+      });
+    };
+
+    if (socket.connected) registerHost();
+    socket.on('connect', registerHost);
+
+    const onPresenceUpdate = (snapshot) => {
+      if (mounted && snapshot?.sessionId === selectedSessionId) {
+        setPresence(snapshot);
+      }
+    };
+
+    const onCheckedIn = (payload) => {
+      if (!mounted || payload.sessionId !== selectedSessionId) return;
+      toast.success(`${payload.fullName} completed device verification & is Present!`, 'Verified Present');
+      setSessionDetail((prev) => {
+        if (!prev) return prev;
+        const exists = prev.roster.some((r) => r.studentId === payload.studentId);
+        if (exists) return prev;
+        return {
+          ...prev,
+          totalPresent: prev.totalPresent + 1,
+          roster: [
+            ...prev.roster,
+            {
+              id: `${payload.studentId}-${Date.now()}`,
+              studentId: payload.studentId,
+              universityId: payload.universityId,
+              fullName: payload.fullName,
+              status: payload.status,
+              checkedInAt: payload.checkedInAt,
+            },
+          ],
+        };
+      });
+      setActiveSessions((prev) =>
+        prev.map((s) =>
+          s.sessionId === selectedSessionId
+            ? { ...s, checkedInCount: (s.checkedInCount || 0) + 1 }
+            : s
+        )
+      );
+    };
+
+    socket.on('attendance:presence_update', onPresenceUpdate);
+    socket.on('attendance:checked_in', onCheckedIn);
+
     return () => {
       mounted = false;
+      p2pHost.destroy();
+      socket.off('connect', registerHost);
+      socket.off('attendance:presence_update', onPresenceUpdate);
+      socket.off('attendance:checked_in', onCheckedIn);
+      socket.emit('attendance:leave_session', { sessionId: selectedSessionId });
     };
   }, [selectedSessionId, toast]);
 
   const handleStartSession = async (e) => {
     e.preventDefault();
     const mins = parseInt(durationMinutes, 10);
+    const reqSec = parseInt(requiredSeconds, 10);
     if (!courseId) {
       setFormError('Please select a course first.');
       return;
     }
     if (Number.isNaN(mins) || mins < 1 || mins > 180) {
-      setFormError('Duration must be between 1 and 180 minutes.');
+      setFormError('Session window must be between 1 and 180 minutes.');
       return;
     }
+    if (Number.isNaN(reqSec) || reqSec < 5 || reqSec > 600) {
+      setFormError('Required connected duration must be between 5 and 600 seconds.');
+      return;
+    }
+
     setFormError('');
     setStarting(true);
 
     try {
-      const res = await attendanceApi.startSession({ courseId, durationMinutes: mins });
+      const res = await attendanceApi.startSession({
+        courseId,
+        durationMinutes: mins,
+        requiredSeconds: reqSec,
+      });
       toast.success(
-        `Session opened! Share verification token ${res.sessionToken} with your class.`,
-        'Live Session Active'
+        `Device-Link session opened! Token: ${res.sessionToken} · Students must stay connected ${reqSec}s.`,
+        'Live Host Active'
       );
       await loadSessions();
       setSelectedSessionId(res.sessionId);
@@ -168,7 +209,7 @@ export default function InstructorLiveSessionsPage() {
     const ok = await confirm({
       title: `Close ${session.courseCode} attendance?`,
       description:
-        'Closing this window will immediately stop incoming student check-ins and lock the session tally in PostgreSQL.',
+        'Closing this window will disconnect active student device links and finalize the verified roster in PostgreSQL.',
       confirmLabel: 'Close Session',
       tone: 'danger',
     });
@@ -195,6 +236,7 @@ export default function InstructorLiveSessionsPage() {
     setTimeout(() => setCopiedId(null), 1800);
   };
 
+  const activeConnectingPeers = (presence?.peers || []).filter((p) => !p.verified);
   void tick;
 
   if (loading) {
@@ -213,26 +255,26 @@ export default function InstructorLiveSessionsPage() {
           <Radio className="w-5 h-5" />
         </div>
         <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#7D8781]">
-          Campulse · Live Sessions
+          Campulse · Live Device-Link Attendance
         </p>
         <h1 className="font-serif text-4xl sm:text-5xl text-[#112A21] mt-1">
           Make every class <span className="italic text-[#1A4D3B]">minute count.</span>
         </h1>
         <p className="text-sm text-[#5A655F] mt-1.5 max-w-2xl">
-          Open secure, time-bound WebSocket attendance windows, follow real-time student check-ins as they stream in, and finalize verified records.
+          Host a peer-to-peer WebRTC device session. Students connect their phones to your device and must maintain the live connection for the required timestamp to be counted Present.
         </p>
       </div>
 
       {/* Start New Session Form */}
       <form onSubmit={handleStartSession} className="campulse-card p-6 space-y-4">
-        <h2 className="font-serif text-2xl text-[#112A21]">Open a New Attendance Window</h2>
+        <h2 className="font-serif text-2xl text-[#112A21]">Host a Live Device-Link Window</h2>
         {formError && (
           <p className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
             {formError}
           </p>
         )}
         <div className="grid sm:grid-cols-12 gap-4 items-end">
-          <div className="sm:col-span-6">
+          <div className="sm:col-span-5">
             <FormField label="Course" htmlFor="sess-course" required>
               <select
                 id="sess-course"
@@ -253,8 +295,8 @@ export default function InstructorLiveSessionsPage() {
             </FormField>
           </div>
 
-          <div className="sm:col-span-3">
-            <FormField label="Duration (Minutes)" htmlFor="sess-duration" required>
+          <div className="sm:col-span-2">
+            <FormField label="Window (Min)" htmlFor="sess-duration" required>
               <input
                 id="sess-duration"
                 type="number"
@@ -268,27 +310,44 @@ export default function InstructorLiveSessionsPage() {
           </div>
 
           <div className="sm:col-span-3">
+            <FormField label="Min. Connected Time" htmlFor="sess-req-sec" required>
+              <select
+                id="sess-req-sec"
+                value={requiredSeconds}
+                onChange={(e) => setRequiredSeconds(e.target.value)}
+                className={inputBaseClass(false)}
+              >
+                <option value="15">15 seconds (Quick Demo)</option>
+                <option value="30">30 seconds (Standard)</option>
+                <option value="60">60 seconds (1 Minute)</option>
+                <option value="120">120 seconds (2 Minutes)</option>
+              </select>
+            </FormField>
+          </div>
+
+          <div className="sm:col-span-2">
             <button
               type="submit"
               disabled={starting || courses.length === 0}
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#1A4D3B] hover:bg-[#133A2C] disabled:opacity-60 text-white text-sm font-semibold transition cursor-pointer"
             >
               {starting ? <Spinner size="sm" /> : <Play className="w-4 h-4 text-[#DCBC6D]" />}
-              <span>Launch Session</span>
+              <span>Launch</span>
             </button>
           </div>
         </div>
       </form>
 
-      {/* Active Sessions & Real-Time Roster */}
+      {/* Active Sessions & Live P2P Device Radar + Verified Roster */}
       {activeSessions.length === 0 ? (
         <EmptyState
-          icon={Radio}
-          title="No active attendance sessions"
-          description="Select one of your courses above and launch a live attendance window to generate a verification token and monitor live check-ins."
+          icon={Wifi}
+          title="No active device-link sessions"
+          description="Select a course above, set the required sustained connection duration, and launch your host radar so students in the room can link their phones."
         />
       ) : (
         <div className="grid lg:grid-cols-12 gap-6 items-start">
+          {/* Left: Active Session Cards */}
           <div className="lg:col-span-5 space-y-3">
             {activeSessions.map((session) => {
               const selected = session.sessionId === selectedSessionId;
@@ -314,6 +373,9 @@ export default function InstructorLiveSessionsPage() {
                   </div>
 
                   <h3 className="font-serif text-2xl mt-2">{session.courseTitle}</h3>
+                  <p className={`text-[11px] mt-1 ${selected ? 'text-[#9EB6AC]' : 'text-[#6E7872]'}`}>
+                    Required connection duration: <strong>{session.requiredSeconds || 30}s</strong>
+                  </p>
 
                   <div
                     className={`mt-4 p-3 rounded-xl flex items-center justify-between ${
@@ -322,7 +384,7 @@ export default function InstructorLiveSessionsPage() {
                   >
                     <div>
                       <span className="block text-[10px] uppercase tracking-wider opacity-75">
-                        Class Token
+                        Pairing Token
                       </span>
                       <code
                         className={`font-mono text-lg font-bold tracking-wider ${
@@ -356,7 +418,7 @@ export default function InstructorLiveSessionsPage() {
                   <div className="mt-4 flex items-center justify-between">
                     <span className="inline-flex items-center gap-1.5 text-xs opacity-85">
                       <Users className="w-3.5 h-3.5" />
-                      {session.checkedInCount} checked in
+                      {session.checkedInCount} verified present
                     </span>
                     <button
                       type="button"
@@ -380,51 +442,151 @@ export default function InstructorLiveSessionsPage() {
             })}
           </div>
 
-          {/* Real-Time Check-in Roster */}
-          <div className="lg:col-span-7 campulse-card p-6">
-            <div className="flex items-center justify-between pb-4 border-b border-[#EFECE5]">
-              <div>
-                <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[#1A4D3B]">
-                  Live WebSocket Roster
-                </p>
-                <h2 className="font-serif text-2xl text-[#112A21]">
-                  {sessionDetail?.session?.courseCode || 'Selected Session'} Check-Ins
-                </h2>
+          {/* Right: Live Connected Student Devices Radar + Verified Present Roster */}
+          <div className="lg:col-span-7 space-y-5">
+            {/* Live P2P Device Radar */}
+            <div className="campulse-card p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[#EFECE5]">
+                <div>
+                  <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[#1A4D3B] flex items-center gap-1.5">
+                    <Wifi className="w-3.5 h-3.5" />
+                    <span>Instructor Host Radar · WebRTC P2P</span>
+                  </p>
+                  <h2 className="font-serif text-2xl text-[#112A21]">
+                    Connected Student Devices
+                  </h2>
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E6F2EC] text-[#1A4D3B] text-xs font-semibold">
+                  <span className="w-2 h-2 rounded-full bg-emerald-600 animate-live-dot" />
+                  Host Ready ({presence?.requiredSeconds || 30}s target)
+                </span>
               </div>
-              <span className="px-3 py-1 rounded-full bg-[#E6F2EC] text-[#1A4D3B] text-xs font-bold">
-                {sessionDetail?.totalPresent ?? 0} Present
-              </span>
+
+              {activeConnectingPeers.length === 0 ? (
+                <div className="py-6 text-center space-y-1">
+                  <p className="text-xs font-medium text-[#45544C]">
+                    Listening for nearby student devices to pair...
+                  </p>
+                  <p className="text-[11px] text-[#7D8781]">
+                    Keep this tab open. Students who stay connected for {presence?.requiredSeconds || 30}s will automatically move to Verified Present below.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {activeConnectingPeers.map((peer) => {
+                    const pct = Math.min(
+                      100,
+                      Math.round((peer.connectedSeconds / (peer.requiredSeconds || 30)) * 100)
+                    );
+                    return (
+                      <div
+                        key={peer.studentId}
+                        className="p-4 rounded-xl bg-[#F8F6F1] border border-[#EAE6DC] space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                peer.connected
+                                  ? 'bg-[#1A4D3B] text-[#DCBC6D]'
+                                  : 'bg-red-50 text-red-700'
+                              }`}
+                            >
+                              <Smartphone className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-[#16261F] truncate">
+                                {peer.fullName}
+                              </p>
+                              <p className="text-[11px] font-mono text-[#6E7872]">
+                                ID: {peer.universityId || '—'}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="text-right shrink-0">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                !peer.connected
+                                  ? 'bg-red-50 text-red-700'
+                                  : peer.linkMode === 'webrtc-p2p'
+                                  ? 'bg-[#E6F2EC] text-[#1A4D3B]'
+                                  : 'bg-amber-50 text-amber-800'
+                              }`}
+                            >
+                              {!peer.connected
+                                ? 'Disconnected'
+                                : peer.linkMode === 'webrtc-p2p'
+                                ? 'WebRTC P2P Direct'
+                                : 'Live Socket Link'}
+                            </span>
+                            <p className="text-[11px] font-mono font-semibold text-[#112A21] mt-0.5">
+                              {peer.connectedSeconds}s / {peer.requiredSeconds}s
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="w-full h-2 rounded-full bg-[#E6E2D8] overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              peer.connected ? 'bg-[#1A4D3B]' : 'bg-red-400'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
-            {!sessionDetail || sessionDetail.roster.length === 0 ? (
-              <div className="py-12 text-center text-xs text-[#6E7872]">
-                Waiting for students to submit the session token... Check-ins will appear here in real time.
+            {/* Verified Present Roster */}
+            <div className="campulse-card p-6">
+              <div className="flex items-center justify-between pb-4 border-b border-[#EFECE5]">
+                <div>
+                  <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[#1A4D3B]">
+                    Verified Attendance Log
+                  </p>
+                  <h2 className="font-serif text-2xl text-[#112A21]">
+                    {sessionDetail?.session?.courseCode || 'Selected Session'} Present Roster
+                  </h2>
+                </div>
+                <span className="px-3 py-1 rounded-full bg-[#E6F2EC] text-[#1A4D3B] text-xs font-bold">
+                  {sessionDetail?.totalPresent ?? 0} Present
+                </span>
               </div>
-            ) : (
-              <div className="mt-3 divide-y divide-[#EFECE5]">
-                {sessionDetail.roster.map((row) => (
-                  <div key={row.id} className="py-3 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <CheckCircle2 className="w-4 h-4 text-[#1A4D3B] shrink-0" />
-                      <div>
-                        <p className="text-sm font-semibold text-[#16261F]">{row.fullName}</p>
-                        <p className="text-xs text-[#6E7872] font-mono">
-                          ID: {row.universityId || '—'}
+
+              {!sessionDetail || sessionDetail.roster.length === 0 ? (
+                <div className="py-10 text-center text-xs text-[#6E7872]">
+                  No students have completed the sustained connection timestamp yet.
+                </div>
+              ) : (
+                <div className="mt-3 divide-y divide-[#EFECE5]">
+                  {sessionDetail.roster.map((row) => (
+                    <div key={row.id} className="py-3 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <CheckCircle2 className="w-4 h-4 text-[#1A4D3B] shrink-0" />
+                        <div>
+                          <p className="text-sm font-semibold text-[#16261F]">{row.fullName}</p>
+                          <p className="text-xs text-[#6E7872] font-mono">
+                            ID: {row.universityId || '—'}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <span className="inline-block px-2 py-0.5 rounded-full bg-[#E6F2EC] text-[#1A4D3B] text-[10.5px] font-semibold uppercase">
+                          {row.status}
+                        </span>
+                        <p className="text-[11px] text-[#7D8781] mt-0.5">
+                          {formatTime(row.checkedInAt)}
                         </p>
                       </div>
                     </div>
-                    <div className="text-right">
-                      <span className="inline-block px-2 py-0.5 rounded-full bg-[#E6F2EC] text-[#1A4D3B] text-[10.5px] font-semibold uppercase">
-                        {row.status}
-                      </span>
-                      <p className="text-[11px] text-[#7D8781] mt-0.5">
-                        {formatTime(row.checkedInAt)}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const db = require('../config/db');
+const presenceStore = require('../utils/presenceStore');
 const { AppError, asyncHandler } = require('../middleware/error.middleware');
 
 /**
@@ -7,7 +8,7 @@ const { AppError, asyncHandler } = require('../middleware/error.middleware');
  * Initiates a time-bound live attendance session and emits a Socket.io event.
  */
 const startSession = asyncHandler(async (req, res) => {
-  const { courseId, durationMinutes = 10 } = req.body;
+  const { courseId, durationMinutes = 10, requiredSeconds = 30 } = req.body;
 
   const courseRes = await db.query(
     'SELECT id, course_code, course_title, instructor_id FROM courses WHERE id = $1',
@@ -54,6 +55,11 @@ const startSession = asyncHandler(async (req, res) => {
   );
 
   const session = created.rows[0];
+  presenceStore.ensureSession(session.id, {
+    requiredSeconds,
+    hostUserId: req.user.id,
+  });
+
   const io = req.app.get('io');
   if (io) {
     io.emit('attendance:session_started', {
@@ -62,6 +68,7 @@ const startSession = asyncHandler(async (req, res) => {
       courseCode: course.course_code,
       courseTitle: course.course_title,
       status: session.status,
+      requiredSeconds,
       expiresAt: session.expires_at,
     });
   }
@@ -72,6 +79,7 @@ const startSession = asyncHandler(async (req, res) => {
     courseId: session.course_id,
     sessionToken: session.session_token,
     status: session.status,
+    requiredSeconds,
     startedAt: session.started_at,
     expiresAt: session.expires_at,
   });
@@ -114,9 +122,19 @@ const getActiveSessions = asyncHandler(async (req, res) => {
     );
   }
 
+  const enrichedSessions = result.rows.map((row) => {
+    const presence = presenceStore.serializePresence(row.sessionId);
+    return {
+      ...row,
+      requiredSeconds: presence.requiredSeconds,
+      hostOnline: presence.hostOnline,
+      connectedDevicesCount: presence.peers.filter((p) => p.connected && !p.verified).length,
+    };
+  });
+
   res.status(200).json({
     success: true,
-    sessions: result.rows,
+    sessions: enrichedSessions,
   });
 });
 
@@ -153,6 +171,7 @@ const getSessionDetails = asyncHandler(async (req, res) => {
   res.status(200).json({
     success: true,
     session: sessionRes.rows[0],
+    presence: presenceStore.serializePresence(sessionId),
     totalPresent: logsRes.rowCount,
     roster: logsRes.rows,
   });
@@ -196,6 +215,7 @@ const closeSession = asyncHandler(async (req, res) => {
   const totalPresent = countRes.rows[0].total_present;
 
   const io = req.app.get('io');
+  presenceStore.closeSessionPresence(sessionId);
   if (io) {
     io.to(`session:${sessionId}`).emit('attendance:session_closed', {
       sessionId,

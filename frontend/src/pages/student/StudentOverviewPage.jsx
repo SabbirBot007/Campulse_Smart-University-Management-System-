@@ -36,10 +36,6 @@ export default function StudentOverviewPage() {
   const [heatmap, setHeatmap] = useState(null);
   const [loadingHeatmap, setLoadingHeatmap] = useState(false);
 
-  // Quick inline check-in state
-  const [showCheckInInput, setShowCheckInInput] = useState(false);
-  const [sessionToken, setSessionToken] = useState('');
-  const [checkingIn, setCheckingIn] = useState(false);
   const [tick, setTick] = useState(0);
 
   const loadOverview = useCallback(async () => {
@@ -121,38 +117,6 @@ export default function StudentOverviewPage() {
   const liveSession = activeSessions[0] || null;
   const selectedCourse = courses.find((c) => c.id === selectedCourseId) || courses[0] || null;
   const cgpa = user?.profileMetadata?.cgpa;
-
-  const handleQuickCheckIn = async (e) => {
-    e.preventDefault();
-    if (!liveSession) return;
-    const trimmed = sessionToken.trim();
-    if (trimmed.length < 4) {
-      toast.warning('Please enter the verification token shared by your instructor.', 'Token Required');
-      return;
-    }
-
-    setCheckingIn(true);
-    try {
-      const res = await attendanceApi.checkIn({
-        sessionId: liveSession.sessionId,
-        sessionToken: trimmed,
-      });
-      toast.success(
-        `Checked in as ${res.status.toUpperCase()} for ${liveSession.courseCode}!`,
-        'Attendance Recorded'
-      );
-      setSessionToken('');
-      setShowCheckInInput(false);
-      loadOverview();
-      if (selectedCourseId) {
-        attendanceApi.getHeatmap(selectedCourseId).then(setHeatmap).catch(() => {});
-      }
-    } catch (err) {
-      toast.error(parseApiError(err, 'Check-in failed').message, 'Check-In Error');
-    } finally {
-      setCheckingIn(false);
-    }
-  };
 
   if (loading) {
     return (
@@ -272,44 +236,24 @@ export default function StudentOverviewPage() {
                         View details →
                       </Link>
                     </div>
-                  ) : showCheckInInput ? (
-                    <form onSubmit={handleQuickCheckIn} className="mt-5 flex flex-col sm:flex-row gap-2.5">
-                      <input
-                        type="text"
-                        value={sessionToken}
-                        onChange={(e) => setSessionToken(e.target.value.toUpperCase())}
-                        placeholder="Enter instructor token (e.g., CMP-4F8A9B2C)"
-                        className="flex-1 rounded-xl border border-[#1A4D3B] bg-white px-4 py-3 text-sm font-mono text-[#16261F] focus:outline-none focus:ring-2 focus:ring-[#1A4D3B]/20"
-                        autoFocus
-                      />
-                      <button
-                        type="submit"
-                        disabled={checkingIn}
-                        className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#1A4D3B] hover:bg-[#133A2C] text-white text-sm font-semibold transition cursor-pointer"
-                      >
-                        {checkingIn ? <Spinner size="sm" /> : <CheckCircle2 className="w-4 h-4" />}
-                        <span>Verify Check-In</span>
-                      </button>
-                    </form>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => setShowCheckInInput(true)}
-                      className="mt-5 w-full flex items-center justify-between px-5 py-3.5 rounded-xl bg-[#1A4D3B] hover:bg-[#133A2C] text-white transition cursor-pointer"
+                    <Link
+                      to="/student/attendance"
+                      className="mt-5 w-full flex items-center justify-between px-5 py-3.5 rounded-xl bg-[#1A4D3B] hover:bg-[#133A2C] text-white transition"
                     >
                       <div className="flex items-center gap-3 text-left">
-                        <ArrowRight className="w-4 h-4 text-[#DCBC6D]" />
+                        <Radio className="w-4 h-4 text-[#DCBC6D]" />
                         <div>
                           <span className="block text-[10px] uppercase tracking-[0.15em] text-[#B5D6C7]">
-                            Session Is Open
+                            Device-Link Open · Hold {liveSession.requiredSeconds || 30}s
                           </span>
                           <span className="block text-sm font-semibold">
-                            Check in to this class
+                            Connect device to check in
                           </span>
                         </div>
                       </div>
                       <ArrowRight className="w-4 h-4" />
-                    </button>
+                    </Link>
                   )}
                 </>
               ) : (
