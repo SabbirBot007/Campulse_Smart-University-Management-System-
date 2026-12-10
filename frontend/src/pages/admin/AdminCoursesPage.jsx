@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
-import { BookOpen, Plus, X, CheckCircle2, UserPlus } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { BookOpen, Plus, X, CheckCircle2, UserPlus, Search } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { adminApi, courseApi, parseApiError } from '../../services/api';
 import { validateRequired } from '../../utils/validation';
+import { getInitials } from '../../utils/format';
 import FormField, { inputBaseClass } from '../../components/ui/FormField';
 import { CardSkeleton, Spinner } from '../../components/ui/LoadingState';
 
@@ -28,9 +29,11 @@ export default function AdminCoursesPage() {
     instructorId: '',
   });
 
-  // Quick Enroll
+  // Quick Enroll (Search by Student ID / Name / Email)
   const [enrollTargetCourse, setEnrollTargetCourse] = useState(null);
-  const [selectedStudentId, setSelectedStudentId] = useState('');
+  const [enrolledIdsForCourse, setEnrolledIdsForCourse] = useState(new Set());
+  const [studentQuery, setStudentQuery] = useState('');
+  const [selectedStudent, setSelectedStudent] = useState(null);
   const [enrolling, setEnrolling] = useState(false);
 
   const loadAll = useCallback(async () => {
@@ -95,18 +98,89 @@ export default function AdminCoursesPage() {
     }
   };
 
+  const openEnrollPanel = async (course) => {
+    setEnrollTargetCourse(course);
+    setStudentQuery('');
+    setSelectedStudent(null);
+    setEnrolledIdsForCourse(new Set());
+    try {
+      const res = await courseApi.getStudents(course.id);
+      setEnrolledIdsForCourse(new Set((res.students || []).map((s) => s.id)));
+    } catch {
+      // Non-blocking: backend still enforces duplicate enrollment guard
+    }
+  };
+
+  const closeEnrollPanel = () => {
+    setEnrollTargetCourse(null);
+    setStudentQuery('');
+    setSelectedStudent(null);
+    setEnrolledIdsForCourse(new Set());
+  };
+
+  const matchingStudents = useMemo(() => {
+    const q = studentQuery.trim().toLowerCase();
+    if (!q) return [];
+
+    return students
+      .filter((st) => {
+        const uid = (st.universityId || '').toLowerCase();
+        const name = (st.fullName || '').toLowerCase();
+        const email = (st.email || '').toLowerCase();
+        return uid.includes(q) || name.includes(q) || email.includes(q);
+      })
+      .sort((a, b) => {
+        const aId = (a.universityId || '').toLowerCase();
+        const bId = (b.universityId || '').toLowerCase();
+        // Prioritize exact and prefix University ID matches first
+        if (aId === q && bId !== q) return -1;
+        if (bId === q && aId !== q) return 1;
+        if (aId.startsWith(q) && !bId.startsWith(q)) return -1;
+        if (bId.startsWith(q) && !aId.startsWith(q)) return 1;
+        return a.fullName.localeCompare(b.fullName);
+      })
+      .slice(0, 8);
+  }, [students, studentQuery]);
+
   const handleEnrollStudent = async (e) => {
     e.preventDefault();
-    if (!enrollTargetCourse || !selectedStudentId) {
-      toast.warning('Please choose a student to enroll.', 'Selection Required');
+    if (!enrollTargetCourse) return;
+
+    // Allow direct Enter submit if an exact University ID match exists
+    const q = studentQuery.trim().toLowerCase();
+    const target =
+      selectedStudent ||
+      (q
+        ? students.find((st) => (st.universityId || '').toLowerCase() === q) ||
+          (matchingStudents.length === 1 ? matchingStudents[0] : null)
+        : null);
+
+    if (!target) {
+      toast.warning(
+        'Search by Student ID (or name/email) and select a student to enroll.',
+        'Student Required'
+      );
       return;
     }
+
+    if (enrolledIdsForCourse.has(target.id)) {
+      toast.info(
+        `${target.fullName} (${target.universityId || target.email}) is already enrolled in ${enrollTargetCourse.courseCode}.`,
+        'Already Enrolled'
+      );
+      return;
+    }
+
     setEnrolling(true);
     try {
-      await courseApi.enroll(enrollTargetCourse.id, { studentId: selectedStudentId });
-      toast.success(`Student enrolled in ${enrollTargetCourse.courseCode}.`, 'Enrolled');
-      setEnrollTargetCourse(null);
-      setSelectedStudentId('');
+      await courseApi.enroll(enrollTargetCourse.id, { studentId: target.id });
+      toast.success(
+        `${target.fullName} (${target.universityId || target.email}) enrolled in ${enrollTargetCourse.courseCode}.`,
+        'Enrolled'
+      );
+      setEnrolledIdsForCourse((prev) => new Set([...prev, target.id]));
+      setSelectedStudent(null);
+      setStudentQuery('');
       loadAll();
     } catch (err) {
       toast.error(parseApiError(err, 'Enrollment failed').message, 'Enrollment Error');
@@ -244,48 +318,142 @@ export default function AdminCoursesPage() {
         </form>
       )}
 
-      {/* Quick Enroll Modal Banner */}
+      {/* Quick Enroll Search-by-ID Panel */}
       {enrollTargetCourse && (
         <form
           onSubmit={handleEnrollStudent}
-          className="p-5 rounded-2xl bg-[#112A21] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          className="p-5 sm:p-6 rounded-2xl bg-[#112A21] text-white space-y-4 shadow-lg border border-[#224A3B]"
         >
-          <div>
-            <p className="text-[10px] uppercase tracking-[0.16em] text-[#DCBC6D]">
-              Admin Enrollment Override
-            </p>
-            <p className="font-serif text-xl mt-0.5">
-              Enroll student in {enrollTargetCourse.courseCode} — {enrollTargetCourse.courseTitle}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={selectedStudentId}
-              onChange={(e) => setSelectedStudentId(e.target.value)}
-              className="rounded-xl bg-white text-[#16261F] px-3 py-2 text-xs font-medium"
-            >
-              <option value="">Select student...</option>
-              {students.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.fullName} ({st.universityId || st.email})
-                </option>
-              ))}
-            </select>
-            <button
-              type="submit"
-              disabled={enrolling}
-              className="px-4 py-2 rounded-xl bg-[#C8A24A] hover:bg-[#B8933E] text-[#112A21] text-xs font-bold cursor-pointer"
-            >
-              {enrolling ? 'Enrolling...' : 'Enroll'}
-            </button>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[10px] uppercase tracking-[0.16em] text-[#DCBC6D] font-semibold">
+                Admin Enrollment · Search by Student ID
+              </p>
+              <p className="font-serif text-2xl mt-0.5">
+                Enroll student in {enrollTargetCourse.courseCode} — {enrollTargetCourse.courseTitle}
+              </p>
+            </div>
             <button
               type="button"
-              onClick={() => setEnrollTargetCourse(null)}
-              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              onClick={closeEnrollPanel}
+              aria-label="Close enrollment panel"
+              className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
+
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-[#8FA99E] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={studentQuery}
+                onChange={(e) => {
+                  setStudentQuery(e.target.value);
+                  setSelectedStudent(null);
+                }}
+                placeholder="Type Student ID (e.g., 11230321374), name, or email..."
+                autoFocus
+                className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-white text-[#16261F] placeholder:text-[#8A938E] text-sm focus:outline-none focus:ring-2 focus:ring-[#C8A24A]"
+              />
+              {studentQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStudentQuery('');
+                    setSelectedStudent(null);
+                  }}
+                  aria-label="Clear student search"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8A938E] hover:text-[#16261F] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={enrolling || (!selectedStudent && !studentQuery.trim())}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#C8A24A] hover:bg-[#B8933E] disabled:opacity-50 text-[#112A21] text-xs font-bold transition cursor-pointer shrink-0"
+            >
+              {enrolling ? <Spinner size="sm" /> : <UserPlus className="w-4 h-4" />}
+              <span>{enrolling ? 'Enrolling...' : 'Enroll Student'}</span>
+            </button>
+          </div>
+
+          {/* Selected Student Confirmation Chip */}
+          {selectedStudent && (
+            <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#1A4D3B] border border-[#2F6E57]">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-8 h-8 rounded-full bg-[#DCBC6D] text-[#112A21] text-xs font-bold flex items-center justify-center shrink-0">
+                  {getInitials(selectedStudent.fullName)}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-white truncate">
+                    {selectedStudent.fullName}
+                  </p>
+                  <p className="text-xs text-[#B5D2C6] font-mono truncate">
+                    ID: {selectedStudent.universityId || 'N/A'} · {selectedStudent.email}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedStudent(null)}
+                className="text-xs text-[#DCBC6D] hover:underline shrink-0 cursor-pointer"
+              >
+                Change
+              </button>
+            </div>
+          )}
+
+          {/* Live Filtered Student Matches */}
+          {!selectedStudent && studentQuery.trim().length > 0 && (
+            <div className="rounded-xl bg-[#FDFCFA] text-[#16261F] border border-[#DDD7C9] overflow-hidden max-h-60 overflow-y-auto divide-y divide-[#EFECE5]">
+              {matchingStudents.length === 0 ? (
+                <p className="px-4 py-4 text-xs text-[#6E7872] text-center">
+                  No students found matching &ldquo;{studentQuery}&rdquo;. Try checking the University ID.
+                </p>
+              ) : (
+                matchingStudents.map((st) => {
+                  const alreadyIn = enrolledIdsForCourse.has(st.id);
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      disabled={alreadyIn}
+                      onClick={() => {
+                        setSelectedStudent(st);
+                        setStudentQuery(st.universityId || st.fullName);
+                      }}
+                      className="w-full px-4 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#F2F8F5] disabled:opacity-55 disabled:hover:bg-transparent transition cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-8 h-8 rounded-full bg-[#112A21] text-[#DCBC6D] text-[11px] font-semibold flex items-center justify-center shrink-0">
+                          {getInitials(st.fullName)}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[#16261F] truncate">
+                            {st.fullName}
+                          </p>
+                          <p className="text-[11px] text-[#6E7872] truncate">{st.email}</p>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="block font-mono text-xs font-bold text-[#1A4D3B]">
+                          {st.universityId || 'No ID'}
+                        </span>
+                        <span className="block text-[10px] text-[#7D8781]">
+                          {alreadyIn ? 'Already enrolled' : `${st.department || 'Student'} ${st.section || ''}`}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          )}
         </form>
       )}
 
@@ -329,7 +497,7 @@ export default function AdminCoursesPage() {
                   <td className="py-3.5 text-right">
                     <button
                       type="button"
-                      onClick={() => setEnrollTargetCourse(c)}
+                      onClick={() => openEnrollPanel(c)}
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#F2F8F5] hover:bg-[#E6F2EC] text-[#1A4D3B] font-semibold transition cursor-pointer"
                     >
                       <UserPlus className="w-3.5 h-3.5" />
