@@ -245,11 +245,24 @@ const me = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * GET /api/auth/config
+ * Returns public OAuth configuration (safe non-secret Client ID) for frontend Google Sign-In.
+ */
+const getAuthConfig = asyncHandler(async (_req, res) => {
+  res.status(200).json({
+    success: true,
+    googleClientId: env.googleClientId || null,
+    googleOAuthEnabled: Boolean(env.googleClientId),
+  });
+});
+
 module.exports = {
   register,
   login,
   googleAuth,
   logout,
   me,
+  getAuthConfig,
   sanitizeUser,
 };

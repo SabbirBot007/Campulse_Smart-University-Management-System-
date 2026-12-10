@@ -110,6 +110,7 @@ export const healthApi = {
 };
 
 export const authApi = {
+  getConfig: () => api.get('/auth/config').then((r) => r.data),
   register: (payload) => api.post('/auth/register', payload).then((r) => r.data),
   login: (payload) => api.post('/auth/login', payload).then((r) => r.data),
   google: (payload) => api.post('/auth/google', payload).then((r) => r.data),

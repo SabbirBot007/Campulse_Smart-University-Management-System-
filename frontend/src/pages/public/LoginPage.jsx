@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, ArrowRight, ShieldCheck, Chrome, Sparkles } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { parseApiError } from '../../services/api';
+import { authApi, parseApiError } from '../../services/api';
 import { validateEmail, validatePassword } from '../../utils/validation';
 import { getRoleDashboardPath } from '../../utils/format';
 import BrandLogo from '../../components/ui/BrandLogo';
@@ -29,15 +29,107 @@ export default function LoginPage() {
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
+  const [googleClientId, setGoogleClientId] = useState(
+    import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
+  );
+  const [gisReady, setGisReady] = useState(false);
+  const googleBtnRef = useRef(null);
 
-  const redirectAfterLogin = (user) => {
-    const requestedPath = location.state?.from?.pathname;
-    if (requestedPath && requestedPath !== '/login' && requestedPath !== '/register') {
-      navigate(requestedPath, { replace: true });
-    } else {
-      navigate(getRoleDashboardPath(user?.role), { replace: true });
+  const redirectAfterLogin = useCallback(
+    (user) => {
+      const requestedPath = location.state?.from?.pathname;
+      if (requestedPath && requestedPath !== '/login' && requestedPath !== '/register') {
+        navigate(requestedPath, { replace: true });
+      } else {
+        navigate(getRoleDashboardPath(user?.role), { replace: true });
+      }
+    },
+    [location.state?.from?.pathname, navigate]
+  );
+
+  // Fetch public Google OAuth Client ID from backend /api/auth/config
+  useEffect(() => {
+    let active = true;
+    authApi
+      .getConfig()
+      .then((cfg) => {
+        if (active && cfg?.googleClientId) {
+          setGoogleClientId(cfg.googleClientId);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Initialize official Google Identity Services button when Client ID is configured
+  useEffect(() => {
+    if (!googleClientId) return undefined;
+
+    let cancelled = false;
+    let pollTimer = null;
+
+    const handleCredentialResponse = async (response) => {
+      if (!response?.credential) {
+        setFormError('Google sign-in did not return a valid credential. Please try again.');
+        return;
+      }
+      setFormError('');
+      setGoogleSubmitting(true);
+      try {
+        const loggedUser = await googleLogin({
+          idToken: response.credential,
+          role: 'student',
+        });
+        toast.success(`Signed in with Google as ${loggedUser.fullName}`, 'Google OAuth');
+        redirectAfterLogin(loggedUser);
+      } catch (err) {
+        const parsed = parseApiError(err, 'Google OAuth verification failed');
+        setFormError(parsed.message);
+        toast.error(parsed.message, 'Google OAuth');
+      } finally {
+        setGoogleSubmitting(false);
+      }
+    };
+
+    const initGis = () => {
+      if (cancelled || !window.google?.accounts?.id || !googleBtnRef.current) return false;
+      try {
+        window.google.accounts.id.initialize({
+          client_id: googleClientId,
+          callback: handleCredentialResponse,
+        });
+        googleBtnRef.current.innerHTML = '';
+        window.google.accounts.id.renderButton(googleBtnRef.current, {
+          theme: 'outline',
+          size: 'large',
+          shape: 'rectangular',
+          text: 'continue_with',
+          width: Math.min(380, googleBtnRef.current.offsetWidth || 360),
+        });
+        setGisReady(true);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    if (!initGis()) {
+      let attempts = 0;
+      pollTimer = setInterval(() => {
+        attempts += 1;
+        if (initGis() || attempts >= 25) {
+          clearInterval(pollTimer);
+        }
+      }, 250);
     }
-  };
+
+    return () => {
+      cancelled = true;
+      if (pollTimer) clearInterval(pollTimer);
+    };
+  }, [googleClientId, googleLogin, redirectAfterLogin, toast]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -70,7 +162,17 @@ export default function LoginPage() {
     }
   };
 
-  const handleGoogleSignIn = async () => {
+  const handleDevGoogleSignIn = async () => {
+    if (googleClientId) {
+      if (window.google?.accounts?.id) {
+        window.google.accounts.id.prompt();
+      } else {
+        setFormError(
+          'Google Sign-In script is still loading or blocked by your browser. Please disable ad/script blockers and retry.'
+        );
+      }
+      return;
+    }
     setFormError('');
     setGoogleSubmitting(true);
     try {
@@ -239,19 +341,44 @@ export default function LoginPage() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleGoogleSignIn}
-              disabled={googleSubmitting}
-              className="w-full inline-flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-xl border border-[#DDD7C9] bg-white hover:bg-[#F8F6F1] text-sm font-medium text-[#16261F] transition cursor-pointer"
-            >
-              {googleSubmitting ? (
-                <Spinner size="sm" />
-              ) : (
-                <Chrome className="w-4 h-4 text-[#1A4D3B]" />
-              )}
-              <span>Continue with Google OAuth 2.0</span>
-            </button>
+            {googleClientId ? (
+              <div className="space-y-2">
+                <div
+                  ref={googleBtnRef}
+                  className="w-full flex justify-center min-h-[44px]"
+                />
+                {googleSubmitting && (
+                  <p className="flex items-center justify-center gap-2 text-xs text-[#1A4D3B] font-medium">
+                    <Spinner size="sm" />
+                    <span>Verifying Google account...</span>
+                  </p>
+                )}
+                {!gisReady && !googleSubmitting && (
+                  <button
+                    type="button"
+                    onClick={handleDevGoogleSignIn}
+                    className="w-full inline-flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-xl border border-[#DDD7C9] bg-white hover:bg-[#F8F6F1] text-sm font-medium text-[#16261F] transition cursor-pointer"
+                  >
+                    <Chrome className="w-4 h-4 text-[#1A4D3B]" />
+                    <span>Continue with Google OAuth 2.0</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleDevGoogleSignIn}
+                disabled={googleSubmitting}
+                className="w-full inline-flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-xl border border-[#DDD7C9] bg-white hover:bg-[#F8F6F1] text-sm font-medium text-[#16261F] transition cursor-pointer"
+              >
+                {googleSubmitting ? (
+                  <Spinner size="sm" />
+                ) : (
+                  <Chrome className="w-4 h-4 text-[#1A4D3B]" />
+                )}
+                <span>Continue with Google OAuth 2.0</span>
+              </button>
+            )}
 
             {/* Quick Seeded Demo Accounts for Reviewers & Team */}
             <div className="mt-6 pt-5 border-t border-[#EAE6DC]">
