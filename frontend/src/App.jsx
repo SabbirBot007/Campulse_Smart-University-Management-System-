@@ -15,6 +15,7 @@ import UnauthorizedPage from './pages/public/UnauthorizedPage';
 
 import ProfilePage from './pages/shared/ProfilePage';
 import AssistantPage from './pages/shared/AssistantPage';
+import CompleteProfilePage from './pages/shared/CompleteProfilePage';
 
 import StudentOverviewPage from './pages/student/StudentOverviewPage';
 import StudentAttendancePage from './pages/student/StudentAttendancePage';
@@ -70,6 +71,11 @@ export default function App() {
               }
             />
             <Route path="/unauthorized" element={<UnauthorizedPage />} />
+
+            {/* Post-Google-Login Student Onboarding */}
+            <Route element={<ProtectedRoute allowIncompleteProfile />}>
+              <Route path="/complete-profile" element={<CompleteProfilePage />} />
+            </Route>
 
             {/* Authenticated Shared Routes */}
             <Route element={<ProtectedRoute />}>

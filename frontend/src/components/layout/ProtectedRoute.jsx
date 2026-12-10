@@ -1,8 +1,9 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { needsAcademicOnboarding } from '../../utils/format';
 import { PageLoader } from '../ui/LoadingState';
 
-export default function ProtectedRoute({ allowedRoles }) {
+export default function ProtectedRoute({ allowedRoles, allowIncompleteProfile = false }) {
   const { isAuthenticated, user, loading } = useAuth();
   const location = useLocation();
 
@@ -29,6 +30,17 @@ export default function ProtectedRoute({ allowedRoles }) {
         replace
       />
     );
+  }
+
+  const skippedOnboarding = sessionStorage.getItem('campulse_skip_onboarding') === '1';
+  if (
+    !allowIncompleteProfile &&
+    !skippedOnboarding &&
+    location.pathname !== '/complete-profile' &&
+    location.pathname !== '/profile' &&
+    needsAcademicOnboarding(user)
+  ) {
+    return <Navigate to="/complete-profile" replace />;
   }
 
   return <Outlet />;

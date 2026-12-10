@@ -98,3 +98,8 @@ export function getRoleLabel(role) {
       return 'Student';
   }
 }
+
+export function needsAcademicOnboarding(user) {
+  if (!user || user.role !== 'student') return false;
+  return !user.universityId || !user.department || !user.section;
+}

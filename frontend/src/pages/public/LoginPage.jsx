@@ -5,7 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { authApi, parseApiError } from '../../services/api';
 import { validateEmail, validatePassword } from '../../utils/validation';
-import { getRoleDashboardPath } from '../../utils/format';
+import { getRoleDashboardPath, needsAcademicOnboarding } from '../../utils/format';
 import BrandLogo from '../../components/ui/BrandLogo';
 import FormField, { inputBaseClass } from '../../components/ui/FormField';
 import { Spinner } from '../../components/ui/LoadingState';
@@ -37,6 +37,11 @@ export default function LoginPage() {
 
   const redirectAfterLogin = useCallback(
     (user) => {
+      if (needsAcademicOnboarding(user)) {
+        sessionStorage.removeItem('campulse_skip_onboarding');
+        navigate('/complete-profile', { replace: true });
+        return;
+      }
       const requestedPath = location.state?.from?.pathname;
       if (requestedPath && requestedPath !== '/login' && requestedPath !== '/register') {
         navigate(requestedPath, { replace: true });
