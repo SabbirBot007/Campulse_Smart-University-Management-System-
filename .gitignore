@@ -147,3 +147,11 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# Campulse backend runtime artifacts
+backend/uploads/*
+!backend/uploads/.gitkeep
+backend/compiled/*
+!backend/compiled/.gitkeep
+**/.env
+!**/.env.example
